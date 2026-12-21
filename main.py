@@ -2199,9 +2199,9 @@ class MainWindow(QMainWindow):
         header.setTextElideMode(Qt.ElideRight)        # 英文表头过长时优雅省略，不硬裁
         header.setDefaultAlignment(Qt.AlignRight | Qt.AlignVCenter)
         # 列宽预算（数据优先；详见 _COLUMN_WIDTHS）：文件名列独占剩余空间（Stretch），
-        # 其余列取「中文表头与数值都不截断」的宽度 —— 默认 1380 窗下文件名约 150px
-        # （1440 窗约 210px）；削波详情列固定 112px，不再与文件名平分剩余空间。
-        # 列宽按语言在 _apply_column_headers() 里下发（en 第 8 列加宽到 116）。
+        # 其余列取「表头与数值都不截断」的宽度 —— 默认 1380 窗下文件名 zh 约 142px / en 约 134px
+        # （1440 窗约 202 / 194px）；削波详情列固定 112px，不再与文件名平分剩余空间。
+        # 列宽按语言在 _apply_column_headers() 里下发（en 第 8 列削波 72→120，其它列也各有差异）。
         header.setSectionResizeMode(0, QHeaderView.Stretch)   # 文件名独占剩余宽度
         # 列头 + 对齐 + 列宽（_widths_for_lang）+ 列头 tooltip；语言切换时复用
         self._apply_column_headers()
