@@ -207,13 +207,16 @@ class _SlowHandler(http.server.SimpleHTTPRequestHandler):
     """节流输出，保证「下载中取消」测试可复现（本地回环太快会瞬间下完）。"""
 
     def copyfile(self, source, outputfile):
-        while True:
-            buf = source.read(64 * 1024)
-            if not buf:
-                break
-            outputfile.write(buf)
-            outputfile.flush()
-            time.sleep(0.02)
+        try:
+            while True:
+                buf = source.read(64 * 1024)
+                if not buf:
+                    break
+                outputfile.write(buf)
+                outputfile.flush()
+                time.sleep(0.02)
+        except (BrokenPipeError, ConnectionError, OSError):
+            pass  # 客户端取消下载时连接被断开，属预期
 
     def log_message(self, *args):
         pass
@@ -296,6 +299,15 @@ class DownloadWorkerTests(unittest.TestCase):
         self.assertEqual(results.get('failed', ('',))[0], updater.ERR_NETWORK)
         self.assertFalse(Path(dest).exists())
 
+    def _run_prep(self, info, local):
+        w = updater.InstallPrepWorker(info, str(local))
+        results = {}
+        w.prepared.connect(lambda p, c, d: results.update(prepared=(p, c, d)))
+        w.start()
+        self._pump(results)
+        w.wait(3000)
+        return results.get('prepared')
+
     def test_install_prep_sha256_ok(self):
         import hashlib
         payload = os.urandom(256 * 1024)
@@ -308,15 +320,16 @@ class DownloadWorkerTests(unittest.TestCase):
             version='9.9.9', page_url='https://x', asset_name='pkg.dmg',
             asset_url=f'http://127.0.0.1:{self.port}/pkg.dmg',
             sha256_url=f'http://127.0.0.1:{self.port}/pkg.dmg.sha256')
-        with mock.patch.object(updater, 'stage_macos_update',
-                               return_value=('/staged/App.app', '', '')):
-            w = updater.InstallPrepWorker(info, str(local))
-            results = {}
-            w.prepared.connect(lambda p, c, d: results.update(prepared=(p, c, d)))
-            w.start()
-            self._pump(results)
-            w.wait(3000)
-        self.assertEqual(results.get('prepared'), ('/staged/App.app', '', ''))
+        if updater.IS_MAC:
+            # macOS：校验通过后挂载 DMG 并暂存 .app
+            with mock.patch.object(updater, 'stage_macos_update',
+                                   return_value=('/staged/App.app', '', '')) as staged:
+                prepared = self._run_prep(info, local)
+            self.assertEqual(prepared, ('/staged/App.app', '', ''))
+            staged.assert_called_once()
+        else:
+            # Windows：校验通过后直接返回下载好的安装包路径（随后启动安装向导）
+            self.assertEqual(self._run_prep(info, local), (str(local), '', ''))
 
     def test_install_prep_sha256_mismatch(self):
         payload = os.urandom(64 * 1024)
@@ -328,13 +341,7 @@ class DownloadWorkerTests(unittest.TestCase):
             version='9.9.9', page_url='https://x', asset_name='pkg.dmg',
             asset_url=f'http://127.0.0.1:{self.port}/pkg.dmg',
             sha256_url=f'http://127.0.0.1:{self.port}/pkg.dmg.sha256')
-        w = updater.InstallPrepWorker(info, str(local))
-        results = {}
-        w.prepared.connect(lambda p, c, d: results.update(prepared=(p, c, d)))
-        w.start()
-        self._pump(results)
-        w.wait(3000)
-        self.assertEqual(results.get('prepared', ('', '', ''))[1], updater.ERR_SHA256)
+        self.assertEqual(self._run_prep(info, local)[1], updater.ERR_SHA256)
 
 
 if __name__ == '__main__':
