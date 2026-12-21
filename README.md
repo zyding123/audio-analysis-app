@@ -4,11 +4,12 @@
 
 ## 下载与安装
 
-在 [GitHub Releases](https://github.com/zyding123/audio-analysis-app/releases/latest) 下载 **v1.3.0**：
+在 [GitHub Releases](https://github.com/zyding123/audio-analysis-app/releases/latest) 下载 **v1.4.0**（macOS）：
 
-- **macOS · Apple Silicon（M 系列）**：`audio-analysis-v1.3.0-macos-arm64.dmg`，打开后将“音频分析”拖入 Applications。
-- **macOS · Intel**：`audio-analysis-v1.3.0-macos-x86_64.dmg`，同上。
-- **Windows x64**：`audio-analysis-v1.3.0-windows-x64-setup.exe`，双击安装（中英文向导），自带 ffmpeg、开始菜单/桌面快捷方式与卸载程序。
+- **macOS · Apple Silicon（M 系列）**：`audio-analysis-v1.4.0-macos-arm64.dmg`，打开后将“音频分析”拖入 Applications。
+- **macOS · Intel**：`audio-analysis-v1.4.0-macos-x86_64.dmg`，同上。
+
+> Windows x64 版暂时停留在 **v1.3.0**（`audio-analysis-v1.3.0-windows-x64-setup.exe`），后续统一更新到新版界面。
 
 > macOS 两个包不可互换：左上角  →「关于本机」→ 芯片一栏可确认是「Intel」还是「Apple M 系列」。
 > 安装包未做代码签名：Windows 首次运行如遇 SmartScreen 提示请选「更多信息 → 仍要运行」；
@@ -17,6 +18,16 @@
 应用仅做本地处理，不上传音频。
 
 ![主界面](screenshots/main.png)
+
+## v1.4.0 更新（界面重设计 · macOS）
+
+- **全新视觉「测量台 / The Meter Deck」**：单一信号青强调色（深 `#2CCFBF` / 浅 `#0A8077`），
+  画布 / 卡片 / 浮层三层表面结构，数值列等宽右对齐，去掉斑马纹与网格线；浅色与深色均为完整调色板。
+- **更顺手的操作**：表格/列表按像素滚动 + 细圆角悬浮滚动条；分隔条 8px 可抓且不可折叠；
+  拖入文件高亮反馈；播放圆钮、渐变进度条与带光晕的播放头。
+- **体验修复**：设置对话框空格可勾选；跟随系统切主题后表格/图标/状态色同步刷新；
+  修复分隔条可把主区拖成 0 宽、缺 ffmpeg 警告被覆盖、图表窗口 Esc 不回收等问题。
+- 测量逻辑与数据不变；Windows 版暂时留在 v1.3.0，后续统一更新。
 
 ## v1.3.0 更新
 
@@ -127,6 +138,7 @@ GitHub Actions 在推送代码时并行检查两个平台；主分支通过检�
 - `main.py`：Qt 界面、任务生命周期、曲库、试听和导出
 - `charts.py`：多声道频谱与图表生成
 - `updater.py`：应用内更新（检查 / 下载 / SHA-256 校验 / 安装）
+- `theme.py`：双主题设计 token、QSS 模板、调色板与自绘图标
 - `version.py`：版本号与构建号
 - `build_macos.sh` / `build_windows.ps1` / `installer.iss` / `version_info.txt`：双平台构建与安装包
 - `tests/`：自动回归检查

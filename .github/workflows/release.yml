@@ -95,6 +95,10 @@ jobs:
           path: dist/**/*.dmg*
 
   windows:
+    # Windows 构建/发布开关：默认关闭（当前只发 macOS，Windows 后续统一更新）。
+    # 恢复 Windows 构建与发布：在仓库 Settings → Variables 或执行
+    #   gh variable set BUILD_WINDOWS --body true
+    if: vars.BUILD_WINDOWS == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -155,6 +159,7 @@ jobs:
           name: macos-x86_64-installer
           path: release-assets/macos-x86_64
       - uses: actions/download-artifact@v4
+        if: vars.BUILD_WINDOWS == 'true'
         with:
           name: windows-x64-installer
           path: release-assets/windows
@@ -172,6 +177,10 @@ jobs:
             echo "Insufficient installers produced; aborting." >&2
             exit 1
           fi
+          title="v${version} 音频分析（macOS Apple Silicon / Intel）"
+          if printf '%s\n' "${assets[@]}" | grep -q '\.exe$'; then
+            title="${title} · Windows x64"
+          fi
           echo "Assets to publish:"
           printf '  %s\n' "${assets[@]}"
           if gh release view "${tag}" >/dev/null 2>&1; then
@@ -179,6 +188,6 @@ jobs:
             gh release upload "${tag}" --clobber "${assets[@]}"
           else
             gh release create "${tag}" --target "${GITHUB_SHA}" --latest \
-              --title "v${version} 音频分析（macOS Intel / Apple Silicon · Windows x64）" \
+              --title "${title}" \
               --notes-file RELEASE_NOTES.md "${assets[@]}"
           fi

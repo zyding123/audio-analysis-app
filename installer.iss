@@ -2,16 +2,16 @@
 ; 参数由 build_windows.ps1 通过 /D 注入（AppVersion / AppBuild / SourceDir / OutputDir）。
 
 #ifndef AppVersion
-  #define AppVersion "1.3.0"
+  #define AppVersion "1.4.0"
 #endif
 #ifndef AppBuild
-  #define AppBuild "6"
+  #define AppBuild "7"
 #endif
 #ifndef SourceDir
-  #define SourceDir "dist\v1.3.0\音频分析"
+  #define SourceDir "dist\v1.4.0\音频分析"
 #endif
 #ifndef OutputDir
-  #define OutputDir "dist\v1.3.0"
+  #define OutputDir "dist\v1.4.0"
 #endif
 
 [Setup]

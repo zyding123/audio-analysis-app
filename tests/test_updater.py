@@ -147,6 +147,28 @@ class SettingsUpdateTests(unittest.TestCase):
         self.assertTrue(self.dlg.btn_download_install.isHidden())
         self.assertIn(self.m.APP_VERSION, self.dlg.update_status.text())
 
+    def test_newer_without_platform_asset_not_offered(self):
+        # 例如只发布了 macOS 的新版本：Windows 端不应提示「下载并安装」
+        info = updater.UpdateInfo(version='99.0.0', page_url='https://x')
+        self.dlg._on_checked(info, '', '')
+        self.assertTrue(self.dlg.btn_download_install.isHidden())
+        self.assertFalse(self.dlg.btn_view_release.isHidden())
+        self.assertIsNone(self.dlg._update_info)
+        self.assertIn('99.0.0', self.dlg.update_status.text())
+
+    def test_auto_check_skips_missing_platform_asset(self):
+        from smoke_test import MemoryConfig
+        cfg = MemoryConfig(self.m)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        win = self.m.MainWindow(cfg, data_dir=tmp.name)
+        win._theme_timer.stop()
+        self.addCleanup(win.shutdown)
+        info = updater.UpdateInfo(version='99.0.0', page_url='https://x')
+        with mock.patch.object(self.m, 'QMessageBox') as box:
+            win._on_auto_checked(info, '', '')
+            box.assert_not_called()
+
     def test_check_network_error(self):
         self.dlg._on_checked(None, updater.ERR_NETWORK, 'timeout')
         self.assertTrue(self.dlg.btn_download_install.isHidden())
