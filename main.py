@@ -25,7 +25,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QColor, QDragEnterEvent, QDropEvent, QFont,
-    QPainter, QPalette, QPen, QPixmap,
+    QPainter, QPalette, QPen, QPixmap, QDesktopServices,
 )
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -48,6 +48,7 @@ except Exception:  # noqa: BLE001
 from analyzer import (
     AnalysisCancelled, AnalysisResult, analyze_file, clip_summary, ensure_ffmpeg, file_signature,
 )
+import updater
 
 
 # --------------------------------------------------------------------------- #
@@ -92,7 +93,7 @@ def _log(msg: str):
 # 应用版本
 # =========================================================================
 
-from version import APP_VERSION
+from version import APP_VERSION, APP_BUILD
 
 
 # =========================================================================
@@ -214,6 +215,58 @@ _T = {
     "drop_title": ("将音频文件或文件夹拖到这里", "Drop audio files or folders here"),
     "drop_hint": ("支持 WAV / AIFF / FLAC / MP3 / M4A / AAC / OGG 等 · 后台自动分析，无需播放",
                    "Supports WAV / AIFF / FLAC / MP3 / M4A / AAC / OGG · auto-analyzes in background"),
+    # ── 更新与关于 ──
+    "group_update": ("更新与关于", "Update & About"),
+    "label_current_version": ("当前版本：", "Current version:"),
+    "btn_check_update": ("检查更新", "Check for Updates"),
+    "btn_download_install": ("下载并安装", "Download & Install"),
+    "btn_install_now": ("立即安装", "Install Now"),
+    "btn_view_release": ("查看发布说明", "View Release Notes"),
+    "btn_cancel_download": ("取消下载", "Cancel Download"),
+    "btn_about": ("关于…", "About…"),
+    "label_auto_check_update": ("启动时自动检查更新（每天最多一次）",
+                                "Auto-check for updates on startup (once a day at most)"),
+    "update_checking": ("正在检查更新…", "Checking for updates…"),
+    "update_latest": ("已是最新版本（v{ver}）", "You're up to date (v{ver})"),
+    "update_found": ("发现新版本 v{new}（当前 v{cur}）",
+                     "New version v{new} available (current v{cur})"),
+    "update_downloading": ("正在下载 v{ver}…", "Downloading v{ver}…"),
+    "update_download_cancelled": ("已取消下载", "Download cancelled"),
+    "update_verifying": ("下载完成，正在校验 SHA-256…", "Download complete, verifying SHA-256…"),
+    "update_preparing": ("校验通过，正在准备安装…", "Verified, preparing installation…"),
+    "update_staged": ("更新已就绪，点「立即安装」完成更新",
+                      "Update ready — click Install Now to finish"),
+    "update_ready_title": ("更新已就绪", "Update Ready"),
+    "update_ready_body_mac": ("新版本 v{ver} 已下载并校验。\n应用即将退出，自动完成安装后会重新打开。",
+                              "Version v{ver} has been downloaded and verified.\nThe app will quit, install automatically, then reopen."),
+    "update_ready_body_win": ("新版本 v{ver} 已下载并校验。\n即将启动安装向导并退出本程序，请按向导提示完成安装。",
+                              "Version v{ver} has been downloaded and verified.\nThe setup wizard will start and this app will quit. Follow the wizard to finish."),
+    "update_err_network": ("网络错误：{detail}", "Network error: {detail}"),
+    "update_check_failed": ("检查更新失败，请检查网络后重试",
+                            "Update check failed — check your network and retry"),
+    "update_download_failed": ("下载失败：{detail}", "Download failed: {detail}"),
+    "update_err_sha256": ("校验失败：安装包与 SHA-256 不一致，已放弃安装",
+                          "Verification failed: installer does not match its SHA-256; install aborted"),
+    "update_err_dev_mode": ("当前为源码运行模式，无法自动安装，已打开下载页面",
+                            "Running from source — auto-install unavailable; download page opened"),
+    "update_err_no_asset": ("该版本没有适配本平台的安装包，已打开下载页面",
+                            "No installer for this platform in that release; download page opened"),
+    "update_err_mount": ("挂载安装镜像失败：{detail}", "Failed to mount the installer image: {detail}"),
+    "update_err_no_app": ("安装镜像里没有找到 App", "No app found inside the installer image"),
+    "update_err_version": ("安装包内的版本/标识与预期不符，已放弃安装",
+                            "Installer bundle version/identifier mismatch; install aborted"),
+    "update_err_copy": ("复制新版本失败：{detail}", "Failed to copy the new version: {detail}"),
+    "update_err_launch": ("无法启动安装程序", "Could not launch the installer"),
+    "update_prompt_title": ("发现新版本", "Update Available"),
+    "update_prompt_body": ("发现新版本 v{new}（当前 v{cur}）。\n下载与安装都在应用内完成。",
+                           "Version v{new} is available (current v{cur}).\nDownload and install happen inside the app."),
+    "btn_later": ("稍后", "Later"),
+    "btn_skip_version": ("跳过此版本", "Skip This Version"),
+    "about_title": ("关于 音频分析", "About Audio Analysis"),
+    "about_desc": ("批量音频测量工具：积分响度 LUFS / 响度范围 LRA / 真峰值 / 频谱质心 / 满幅削波 / BPM，内置频谱图与平均频谱曲线。",
+                    "Batch audio measurement: integrated LUFS / LRA / true peak / spectral centroid / full-scale clipping / BPM, with built-in spectrogram and spectrum charts."),
+    "about_github": ("GitHub 项目主页：", "GitHub project home:"),
+    "btn_ok": ("好", "OK"),
 }
 
 
@@ -449,6 +502,9 @@ class AppConfig:
     KEY_APPEND_ON_DROP = "behavior/append_on_drop"     # bool
     KEY_CLEAR_ON_START = "behavior/clear_on_start"     # bool
     KEY_AUTO_ADD_LIBRARY = "behavior/auto_add_library"  # bool
+    KEY_AUTO_CHECK_UPDATE = "update/auto_check"         # bool, 启动时自动检查更新
+    KEY_UPDATE_LAST_CHECK = "update/last_check"         # float, 上次检查时间戳
+    KEY_UPDATE_SKIPPED = "update/skipped_version"       # str, 用户跳过的版本
 
     DEFAULTS = {
         KEY_THEME: THEME_AUTO,
@@ -458,6 +514,9 @@ class AppConfig:
         KEY_APPEND_ON_DROP: True,
         KEY_CLEAR_ON_START: False,
         KEY_AUTO_ADD_LIBRARY: False,
+        KEY_AUTO_CHECK_UPDATE: True,
+        KEY_UPDATE_LAST_CHECK: 0.0,
+        KEY_UPDATE_SKIPPED: "",
     }
 
     def __init__(self):
@@ -835,6 +894,71 @@ class SettingsDialog(QDialog):
         v_b.addWidget(self.auto_add_library_check)
         root.addWidget(self.gb_behavior)
 
+        # ── 更新与关于 ──
+        self.gb_update = QGroupBox(tr("group_update"))
+        v_u = QVBoxLayout(self.gb_update)
+        v_u.setSpacing(8)
+        row_ver = QHBoxLayout()
+        self.label_current_version = QLabel(tr("label_current_version"))
+        self.version_label = QLabel(f"v{APP_VERSION}")
+        row_ver.addWidget(self.label_current_version)
+        row_ver.addWidget(self.version_label)
+        row_ver.addStretch(1)
+        self.btn_about = QPushButton(tr("btn_about"))
+        self.btn_about.clicked.connect(self._open_about)
+        row_ver.addWidget(self.btn_about)
+        v_u.addLayout(row_ver)
+
+        row_check = QHBoxLayout()
+        self.update_status = QLabel("")
+        self.update_status.setWordWrap(True)
+        self.update_status.setObjectName("dropHint")
+        row_check.addWidget(self.update_status, 1)
+        self.btn_check_update = QPushButton(tr("btn_check_update"))
+        self.btn_check_update.clicked.connect(lambda: self._check_update(manual=True))
+        row_check.addWidget(self.btn_check_update)
+        v_u.addLayout(row_check)
+
+        self.update_progress = QProgressBar()
+        self.update_progress.setRange(0, 100)
+        self.update_progress.setValue(0)
+        self.update_progress.setTextVisible(True)
+        self.update_progress.hide()
+        v_u.addWidget(self.update_progress)
+        self.update_progress_label = QLabel("")
+        self.update_progress_label.setObjectName("dropHint")
+        self.update_progress_label.hide()
+        v_u.addWidget(self.update_progress_label)
+
+        row_act = QHBoxLayout()
+        row_act.addStretch(1)
+        self.btn_view_release = QPushButton(tr("btn_view_release"))
+        self.btn_view_release.clicked.connect(self._view_release)
+        self.btn_view_release.hide()
+        row_act.addWidget(self.btn_view_release)
+        self.btn_cancel_download = QPushButton(tr("btn_cancel_download"))
+        self.btn_cancel_download.clicked.connect(self._cancel_download)
+        self.btn_cancel_download.hide()
+        row_act.addWidget(self.btn_cancel_download)
+        self.btn_download_install = QPushButton(tr("btn_download_install"))
+        self.btn_download_install.clicked.connect(self._download_or_install)
+        self.btn_download_install.hide()
+        row_act.addWidget(self.btn_download_install)
+        v_u.addLayout(row_act)
+
+        self.auto_check_update = QCheckBox(tr("label_auto_check_update"))
+        self.auto_check_update.setChecked(bool(self.config.get(AppConfig.KEY_AUTO_CHECK_UPDATE)))
+        v_u.addWidget(self.auto_check_update)
+        root.addWidget(self.gb_update)
+
+        # 更新流程状态
+        self._update_info = None        # 检查到的新版本
+        self._check_worker = None
+        self._dl_worker = None
+        self._prep_worker = None
+        self._staged_path = ""          # 已下载/暂存、等待安装的包
+        self._dl_dest = ""
+
         # ── 按钮 ──
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
@@ -864,6 +988,15 @@ class SettingsDialog(QDialog):
         self.append_check.setText(tr("label_append_on_drop"))
         self.clear_start_check.setText(tr("label_clear_on_start"))
         self.auto_add_library_check.setText(tr("label_auto_add_library"))
+        self.gb_update.setTitle(tr("group_update"))
+        self.label_current_version.setText(tr("label_current_version"))
+        self.btn_about.setText(tr("btn_about"))
+        self.btn_check_update.setText(tr("btn_check_update"))
+        self.btn_view_release.setText(tr("btn_view_release"))
+        self.btn_cancel_download.setText(tr("btn_cancel_download"))
+        self.btn_download_install.setText(
+            tr("btn_install_now") if self._staged_path else tr("btn_download_install"))
+        self.auto_check_update.setText(tr("label_auto_check_update"))
         self.btn_cancel.setText(tr("btn_cancel"))
         self.btn_save.setText(tr("btn_save"))
 
@@ -880,9 +1013,274 @@ class SettingsDialog(QDialog):
         self.config.set(AppConfig.KEY_APPEND_ON_DROP, bool(self.append_check.isChecked()))
         self.config.set(AppConfig.KEY_CLEAR_ON_START, bool(self.clear_start_check.isChecked()))
         self.config.set(AppConfig.KEY_AUTO_ADD_LIBRARY, bool(self.auto_add_library_check.isChecked()))
+        self.config.set(AppConfig.KEY_AUTO_CHECK_UPDATE, bool(self.auto_check_update.isChecked()))
         _log("_save: 其余设置已保存，即将 accept")
         self.accept()
         _log("_save: accept 完成")
+
+    # ------------------------------------------------------- 更新与关于
+    def _open_about(self):
+        dlg = AboutDialog(self)
+        dlg.exec()
+
+    def _view_release(self):
+        url = self._update_info.page_url if self._update_info else \
+            f"{updater.REPO_HOME}/releases/latest"
+        QDesktopServices.openUrl(QUrl(url))
+
+    def _check_update(self, manual: bool):
+        """检查更新（manual=True 时无论结果都给出状态反馈）。"""
+        if self._check_worker is not None or self._dl_worker is not None:
+            return
+        import time
+        self.config.set(AppConfig.KEY_UPDATE_LAST_CHECK, time.time())
+        self.btn_check_update.setEnabled(False)
+        self.update_status.setText(tr("update_checking"))
+        self._check_worker = updater.UpdateCheckWorker(self)
+        self._check_worker.checked.connect(self._on_checked)
+        self._check_worker.start()
+
+    def _on_checked(self, info, err, detail):
+        self._check_worker = None
+        self.btn_check_update.setEnabled(True)
+        if err or info is None:
+            _log(f"检查更新失败: {err} {detail}")
+            self.update_status.setText(tr("update_check_failed"))
+            return
+        if updater.is_newer(info.version, APP_VERSION):
+            self._update_info = info
+            self._staged_path = ""
+            self.update_status.setText(tr("update_found", new=info.version, cur=APP_VERSION))
+            self.btn_download_install.setText(tr("btn_download_install"))
+            self.btn_download_install.show()
+            self.btn_view_release.show()
+            _log(f"发现新版本 {info.version}（当前 {APP_VERSION}）")
+        else:
+            self._update_info = None
+            self.update_status.setText(tr("update_latest", ver=APP_VERSION))
+            self.btn_download_install.hide()
+            self.btn_view_release.hide()
+
+    def begin_update_download(self, info):
+        """供主窗口自动检查后调用：打开设置即开始下载指定版本。"""
+        self._update_info = info
+        self.update_status.setText(tr("update_found", new=info.version, cur=APP_VERSION))
+        self.btn_view_release.show()
+        self._start_download()
+
+    def _download_or_install(self):
+        if self._staged_path:
+            self._confirm_install()
+        else:
+            self._start_download()
+
+    def _start_download(self):
+        info = self._update_info
+        if info is None or self._dl_worker is not None:
+            return
+        if not info.asset_url:
+            self.update_status.setText(tr("update_err_no_asset"))
+            QDesktopServices.openUrl(QUrl(info.page_url))
+            return
+        # 源码运行模式无法自动替换安装，直接打开下载页面
+        if updater.IS_MAC and updater.current_app_bundle() is None:
+            self.update_status.setText(tr("update_err_dev_mode"))
+            QDesktopServices.openUrl(QUrl(info.page_url))
+            return
+        if updater.IS_WIN and not getattr(sys, "frozen", False):
+            self.update_status.setText(tr("update_err_dev_mode"))
+            QDesktopServices.openUrl(QUrl(info.page_url))
+            return
+        work = tempfile.mkdtemp(prefix="audio-analysis-update-dl-")
+        self._dl_dest = os.path.join(work, info.asset_name)
+        self.btn_download_install.hide()
+        self.btn_check_update.setEnabled(False)
+        self.btn_cancel_download.show()
+        self.update_progress.setValue(0)
+        self.update_progress.setFormat("%p%")
+        self.update_progress.show()
+        self.update_progress_label.setText("0%")
+        self.update_progress_label.show()
+        self.update_status.setText(tr("update_downloading", ver=info.version))
+        _log(f"开始下载更新 {info.version}: {info.asset_url}")
+        self._dl_worker = updater.DownloadWorker(info.asset_url, self._dl_dest, self)
+        self._dl_worker.progress.connect(self._on_dl_progress)
+        self._dl_worker.done.connect(self._on_dl_done)
+        self._dl_worker.failed.connect(self._on_dl_failed)
+        self._dl_worker.start()
+
+    def _on_dl_progress(self, received, total):
+        if total > 0:
+            pct = min(100, int(received * 100 / total))
+            self.update_progress.setValue(pct)
+            self.update_progress_label.setText(
+                f"{pct}%  ·  {updater.format_bytes(received)} / {updater.format_bytes(total)}")
+        else:
+            self.update_progress_label.setText(updater.format_bytes(received))
+
+    def _on_dl_done(self, path):
+        self._dl_worker = None
+        self.btn_cancel_download.hide()
+        self.update_progress.setValue(100)
+        self.update_status.setText(tr("update_verifying"))
+        _log(f"更新下载完成: {path}")
+        self._prep_worker = updater.InstallPrepWorker(self._update_info, path, self)
+        self._prep_worker.prepared.connect(self._on_prepared)
+        self._prep_worker.start()
+
+    def _on_dl_failed(self, err, detail):
+        self._dl_worker = None
+        self.btn_cancel_download.hide()
+        self.update_progress.hide()
+        self.update_progress_label.hide()
+        self.btn_check_update.setEnabled(True)
+        if err == updater.ERR_CANCELLED:
+            self.update_status.setText(tr("update_download_cancelled"))
+            if self._update_info is not None:
+                self.btn_download_install.show()
+        else:
+            _log(f"更新下载失败: {err} {detail}")
+            self.update_status.setText(tr("update_download_failed", detail=detail or err))
+            if self._update_info is not None:
+                self.btn_download_install.show()
+
+    def _cancel_download(self):
+        if self._dl_worker is not None:
+            self._dl_worker.cancel()
+
+    def _on_prepared(self, path, err, detail):
+        self._prep_worker = None
+        self.update_progress.hide()
+        self.update_progress_label.hide()
+        self.btn_check_update.setEnabled(True)
+        if err:
+            _log(f"更新准备失败: {err} {detail}")
+            key = {
+                updater.ERR_SHA256: "update_err_sha256",
+                updater.ERR_MOUNT: "update_err_mount",
+                updater.ERR_NO_APP: "update_err_no_app",
+                updater.ERR_VERSION: "update_err_version",
+                updater.ERR_COPY: "update_err_copy",
+            }.get(err, "update_download_failed")
+            self.update_status.setText(tr(key, detail=detail or err))
+            if self._update_info is not None:
+                self.btn_download_install.show()
+            return
+        self._staged_path = path
+        self.update_status.setText(tr("update_staged"))
+        self.btn_download_install.setText(tr("btn_install_now"))
+        self.btn_download_install.show()
+        self._confirm_install()
+
+    def _confirm_install(self):
+        info = self._update_info
+        if info is None or not self._staged_path:
+            return
+        body = tr("update_ready_body_mac" if updater.IS_MAC else "update_ready_body_win",
+                  ver=info.version)
+        box = QMessageBox(self)
+        box.setWindowTitle(tr("update_ready_title"))
+        box.setText(body)
+        box.setIcon(QMessageBox.Information)
+        btn_go = box.addButton(tr("btn_install_now"), QMessageBox.AcceptRole)
+        box.addButton(tr("btn_later"), QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() is btn_go:
+            self._do_install()
+
+    def _do_install(self):
+        info = self._update_info
+        path = self._staged_path
+        if info is None or not path:
+            return
+        if updater.IS_MAC:
+            bundle = updater.current_app_bundle()
+            if not bundle:
+                self.update_status.setText(tr("update_err_dev_mode"))
+                QDesktopServices.openUrl(QUrl(info.page_url))
+                return
+            script = updater.make_apply_script(os.getpid(), bundle, path)
+            script_path = os.path.join(os.path.dirname(path), "apply-update.sh")
+            try:
+                with open(script_path, "w", encoding="utf-8") as f:
+                    f.write(script)
+            except OSError as e:
+                self.update_status.setText(tr("update_err_copy", detail=str(e)))
+                return
+            if not updater.launch_apply_script(script_path):
+                self.update_status.setText(tr("update_err_launch"))
+                return
+            _log(f"更新 {info.version} 已就绪，退出以完成安装")
+            self.accept()
+            QApplication.instance().quit()
+        else:
+            if not updater.launch_windows_installer(path):
+                self.update_status.setText(tr("update_err_launch"))
+                return
+            _log(f"更新 {info.version} 安装向导已启动，退出本程序")
+            self.accept()
+            QApplication.instance().quit()
+
+    def reject(self):
+        # 下载进行中关闭对话框 = 取消下载（与守夜的进度面板行为一致）
+        if self._dl_worker is not None:
+            self._dl_worker.cancel()
+            self._dl_worker.wait(3000)
+            self._dl_worker = None
+        super().reject()
+
+    def cancel_workers(self):
+        """应用退出前取消/等待所有更新线程，避免 QThread 运行中被销毁。"""
+        if self._dl_worker is not None:
+            self._dl_worker.cancel()
+        for w in (self._dl_worker, self._prep_worker, self._check_worker):
+            if w is not None:
+                w.wait(3000)
+        self._dl_worker = self._prep_worker = self._check_worker = None
+
+
+# =========================================================================
+# 关于对话框
+# =========================================================================
+
+class AboutDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("about_title"))
+        self.setModal(True)
+        self.setMinimumWidth(440)
+        root = QVBoxLayout(self)
+        root.setSpacing(10)
+
+        title = QLabel(tr("app_title"))
+        f = title.font()
+        f.setPointSize(18)
+        f.setBold(True)
+        title.setFont(f)
+        root.addWidget(title)
+
+        ver = QLabel(f"v{APP_VERSION} (build {APP_BUILD})")
+        ver.setObjectName("dropHint")
+        root.addWidget(ver)
+
+        desc = QLabel(tr("about_desc"))
+        desc.setWordWrap(True)
+        root.addWidget(desc)
+
+        cap = QLabel(tr("about_github"))
+        cap.setObjectName("dropHint")
+        root.addWidget(cap)
+        link = QLabel(f'<a href="{updater.REPO_HOME}">{updater.REPO_HOME}</a>')
+        link.setOpenExternalLinks(True)
+        link.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        root.addWidget(link)
+
+        row = QHBoxLayout()
+        row.addStretch(1)
+        ok = QPushButton(tr("btn_ok"))
+        ok.clicked.connect(self.accept)
+        row.addWidget(ok)
+        root.addLayout(row)
 
 
 # =========================================================================
@@ -1477,6 +1875,10 @@ class MainWindow(QMainWindow):
 
         self.retranslate()
 
+        # 启动 10 秒后自动检查更新（每天最多一次，可在设置里关闭）
+        self._update_check_worker = None
+        QTimer.singleShot(10000, self._auto_check_update)
+
     # ------------------------------------------------------------------ UI
     def _build_ui(self):
         central = QWidget()
@@ -1539,7 +1941,7 @@ class MainWindow(QMainWindow):
         self.btn_export_csv.setEnabled(False)
         self.btn_export_json.setEnabled(False)
         self.btn_settings = QPushButton(tr("btn_settings"))
-        self.btn_settings.clicked.connect(self.open_settings)
+        self.btn_settings.clicked.connect(lambda: self.open_settings())
 
         btn_row.addWidget(self.btn_open)
         btn_row.addWidget(self.btn_clear)
@@ -1729,10 +2131,12 @@ class MainWindow(QMainWindow):
                 _log(f"_poll_system_theme: 检测到变化 {_theme_state['last']} -> {resolved}")
                 apply_theme(QApplication.instance(), resolved)
 
-    def open_settings(self):
+    def open_settings(self, update_info=None):
         _log("open_settings: 打开设置对话框")
         old_lang = _LANG
         dlg = SettingsDialog(self.config, self)
+        if update_info is not None:
+            dlg.begin_update_download(update_info)
         _log("open_settings: 进入 exec")
         if dlg.exec() == QDialog.Accepted:
             _log("open_settings: exec 返回 Accepted")
@@ -1750,6 +2154,53 @@ class MainWindow(QMainWindow):
             _log("open_settings: apply_theme 完成")
         else:
             _log("open_settings: exec 返回非 Accepted")
+
+    # ------------------------------------------------------- 自动检查更新
+    def _auto_check_update(self):
+        """启动 10 秒后调用；一天最多自动查一次，可在设置里关闭。"""
+        if self._closing:
+            return
+        if not self.config.get(AppConfig.KEY_AUTO_CHECK_UPDATE):
+            return
+        import time
+        last = float(self.config.get(AppConfig.KEY_UPDATE_LAST_CHECK) or 0)
+        if time.time() - last < 24 * 3600:
+            return
+        if self._update_check_worker is not None:
+            return
+        self.config.set(AppConfig.KEY_UPDATE_LAST_CHECK, time.time())
+        self._update_check_worker = updater.UpdateCheckWorker(self)
+        self._update_check_worker.checked.connect(self._on_auto_checked)
+        self._update_check_worker.start()
+
+    def _on_auto_checked(self, info, err, detail):
+        self._update_check_worker = None
+        if err or info is None:
+            _log(f"自动检查更新失败: {err} {detail}")
+            return
+        if not updater.is_newer(info.version, APP_VERSION):
+            return
+        skipped = str(self.config.get(AppConfig.KEY_UPDATE_SKIPPED) or "")
+        if skipped == info.version:
+            return
+        _log(f"自动检查发现新版本 {info.version}（当前 {APP_VERSION}）")
+        box = QMessageBox(self)
+        box.setWindowTitle(tr("update_prompt_title"))
+        box.setText(tr("update_prompt_body", new=info.version, cur=APP_VERSION))
+        box.setIcon(QMessageBox.Information)
+        btn_dl = box.addButton(tr("btn_download_install"), QMessageBox.AcceptRole)
+        box.addButton(tr("btn_later"), QMessageBox.RejectRole)
+        btn_skip = box.addButton(tr("btn_skip_version"), QMessageBox.ActionRole)
+        btn_notes = box.addButton(tr("btn_view_release"), QMessageBox.ActionRole)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is btn_dl:
+            self.open_settings(info)
+        elif clicked is btn_skip:
+            self.config.set(AppConfig.KEY_UPDATE_SKIPPED, info.version)
+            _log(f"已跳过版本 {info.version}")
+        elif clicked is btn_notes:
+            QDesktopServices.openUrl(QUrl(info.page_url))
 
     # ------------------------------------------------- 关闭窗口 vs 退出
     def closeEvent(self, event):
@@ -1780,6 +2231,12 @@ class MainWindow(QMainWindow):
             worker.stop()
         for worker in workers:
             worker.wait()  # No nested event loop while QObject parents are being shut down.
+        # 更新相关线程：设置对话框内的下载/校验线程 + 主窗口自动检查线程
+        for dlg in self.findChildren(SettingsDialog):
+            dlg.cancel_workers()
+        if self._update_check_worker is not None:
+            self._update_check_worker.wait(3000)
+            self._update_check_worker = None
         self._chart_tempdir.cleanup()
 
     def quit_app(self):

@@ -4,11 +4,11 @@
 
 ## 下载与安装
 
-在 [GitHub Releases](https://github.com/zyding123/audio-analysis-app/releases/latest) 下载 **v1.2.2**：
+在 [GitHub Releases](https://github.com/zyding123/audio-analysis-app/releases/latest) 下载 **v1.3.0**：
 
-- **macOS · Apple Silicon（M 系列）**：`audio-analysis-v1.2.2-macos-arm64.dmg`，打开后将“音频分析”拖入 Applications。
-- **macOS · Intel**：`audio-analysis-v1.2.2-macos-x86_64.dmg`，同上。
-- **Windows x64**：`audio-analysis-v1.2.2-windows-x64-setup.exe`，双击安装（中英文向导），自带 ffmpeg、开始菜单/桌面快捷方式与卸载程序。
+- **macOS · Apple Silicon（M 系列）**：`audio-analysis-v1.3.0-macos-arm64.dmg`，打开后将“音频分析”拖入 Applications。
+- **macOS · Intel**：`audio-analysis-v1.3.0-macos-x86_64.dmg`，同上。
+- **Windows x64**：`audio-analysis-v1.3.0-windows-x64-setup.exe`，双击安装（中英文向导），自带 ffmpeg、开始菜单/桌面快捷方式与卸载程序。
 
 > macOS 两个包不可互换：左上角  →「关于本机」→ 芯片一栏可确认是「Intel」还是「Apple M 系列」。
 > 安装包未做代码签名：Windows 首次运行如遇 SmartScreen 提示请选「更多信息 → 仍要运行」；
@@ -17,6 +17,15 @@
 应用仅做本地处理，不上传音频。
 
 ![主界面](screenshots/main.png)
+
+## v1.3.0 更新
+
+- **应用内检查更新**：设置 →「更新与关于」一键检查 GitHub Releases；发现新版本可在应用内下载并安装，
+  实时进度条（百分比 + 大小）、可取消；下载后自动 SHA-256 校验。
+  macOS 自动挂载 DMG、核对版本后替换并重启（失败回滚）；Windows 校验后启动安装向导。
+- **启动自动检查**：启动 10 秒后静默检查，每天最多一次，可关闭；支持「跳过此版本」。
+- **关于对话框**：展示版本信息与 GitHub 项目主页链接。
+- 测量引擎与图表无变化，历史结果完全兼容。
 
 ## v1.2.2 更新
 
@@ -109,7 +118,7 @@ powershell -ExecutionPolicy Bypass -File build_windows.ps1
 
 `static-ffmpeg` 在首次源码运行时可能下载 FFmpeg。发布的安装包已内置 FFmpeg / ffprobe，用户无需安装 Python 或运行环境。
 
-构建输出位于 `dist/v1.2.0/`（macOS：App / DMG / SHA-256；Windows：应用目录 / setup.exe / SHA-256）。
+构建输出位于 `dist/v<版本号>/`（macOS：App / DMG / SHA-256；Windows：应用目录 / setup.exe / SHA-256）。
 GitHub Actions 在推送代码时并行检查两个平台；主分支通过检查后按 `version.py` 创建或更新对应 Release。
 
 ## 项目文件
@@ -117,6 +126,7 @@ GitHub Actions 在推送代码时并行检查两个平台；主分支通过检�
 - `analyzer.py`：测量、取消、分块处理及数据模型
 - `main.py`：Qt 界面、任务生命周期、曲库、试听和导出
 - `charts.py`：多声道频谱与图表生成
+- `updater.py`：应用内更新（检查 / 下载 / SHA-256 校验 / 安装）
 - `version.py`：版本号与构建号
 - `build_macos.sh` / `build_windows.ps1` / `installer.iss` / `version_info.txt`：双平台构建与安装包
 - `tests/`：自动回归检查
