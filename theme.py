@@ -42,6 +42,7 @@ T_LIGHT = {
     "success": "#127550", "success_soft": "#E3F6EC",
     "warning": "#8A5A06", "warning_soft": "#FCEFD8",
     "danger": "#C0342B", "danger_soft": "#FCE8E6",
+    "shadow": "#0F1E2B",          # 仅 Dock 的 QGraphicsDropShadowEffect 基色（P1）
 }
 
 T_DARK = {
@@ -57,6 +58,7 @@ T_DARK = {
     "success": "#3DD68C", "success_soft": "#11301F",
     "warning": "#F5B54A", "warning_soft": "#33270F",
     "danger": "#FF6B5E", "danger_soft": "#3C1B1A",
+    "shadow": "#000000",
 }
 
 TOKENS = {"light": T_LIGHT, "dark": T_DARK}
@@ -165,6 +167,16 @@ def _paint_glyph(p: QPainter, kind: str, w: float, h: float, color: QColor) -> N
             bh = max(2.0, h * ratio)
             p.drawRoundedRect(
                 QRectF(i * (bw + gap), (h - bh) / 2.0, bw, bh), bw / 2, bw / 2)
+    elif kind == "sidebar":
+        # 圆角竖矩形 + 左侧竖分割线（PageHeader 的 28×28 侧栏开关）
+        pen.setWidthF(max(1.3, w * 0.10))
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        pad_x, pad_y = w * 0.125, h * 0.10
+        p.drawRoundedRect(QRectF(pad_x, pad_y, w - 2 * pad_x, h - 2 * pad_y),
+                          w * 0.16, w * 0.16)
+        split_x = pad_x + (w - 2 * pad_x) * 0.34
+        p.drawLine(QPointF(split_x, pad_y + 1.2), QPointF(split_x, h - pad_y - 1.2))
     elif kind == "brand":
         p.setPen(Qt.NoPen)
         p.setBrush(color)
@@ -218,14 +230,34 @@ QToolTip {
     padding: 6px 8px; font-size: 12px;
 }
 
-/* ───────────── 顶部栏 ───────────── */
-QFrame#topBar { background: transparent; border: none; border-bottom: 1px solid $divider; }
-QLabel#title { font-size: 15px; font-weight: 600; color: $text_primary; }
+/* ───────────── App Shell：PageHeader（h56）+ 品牌瓦片 + 计数 chips ───────────── */
+QFrame#pageHeader { background: transparent; border: none; }
+/* 注意 Qt QSS 的 width/height 是 content-box：26 内容 + 1px 边×2 = 28 总尺寸 */
+QPushButton#btnLibrary {
+    background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 0;
+    min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px;
+}
+QPushButton#btnLibrary:hover { background: $hover; }
+QPushButton#btnLibrary:pressed { background: $sunken; padding-top: 1px; }
+QPushButton#btnLibrary:focus { border: 1px solid $accent; }
+QPushButton#btnLibrary:checked { background: $accent_soft; border: 1px solid $accent; }
+QPushButton#btnLibrary:checked:hover { background: $accent_soft_hover; border-color: $accent; }
+QPushButton#btnLibrary:checked:focus { border: 2px solid $accent; }
+QPushButton#btnOpen { padding: 0 14px; }          /* 28 内容 + 1px 边 = 30 高（同 Header 档） */
+QPushButton#btnSettings { padding: 0 12px; }
+QLabel#title { font-size: 20px; font-weight: 700; color: $text_primary; }
 QLabel#brandMark {
     background: $accent_soft;
     border: 1px solid rgba($accent_rgb, 0.35);
-    border-radius: 6px;
+    border-radius: 7px;
 }
+QLabel#chip {
+    min-height: 20px; max-height: 20px; border-radius: 11px; padding: 0 9px;
+    background: $surface; border: 1px solid $border; color: $text_secondary;
+    font-size: 11px; font-weight: 600;
+}
+QLabel#chip[tone="warning"] { background: $warning_soft; border-color: transparent; color: $warning; }
+QLabel#chip[tone="danger"]  { background: $danger_soft;  border-color: transparent; color: $danger; }
 QFrame#toolbarSep { background: $divider; border: none; max-width: 1px; min-width: 1px; }
 
 /* ───────────── 按钮：secondary 基础 + variant 增量 ───────────── */
@@ -266,43 +298,59 @@ QPushButton[variant="ghost"]:checked:hover { background: $accent_soft_hover; col
 QPushButton[variant="ghost"]:checked:pressed { background: $accent_soft_hover; padding-top: 1px; }
 QPushButton[variant="ghost"]:checked:focus { border: 2px solid $accent; padding: 0 11px; }
 
-/* 播放 / 暂停：34px 圆形按钮 */
+/* 播放 / 暂停：36px 圆形按钮（Transport Dock） */
 QPushButton#btnPlay {
-    background: $accent; border: 1px solid $accent; border-radius: 17px;
-    min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px; padding: 0;
+    background: $accent; border: 1px solid $accent; border-radius: 18px; padding: 0;
+    min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;  /* 34+2边 = 36 圆钮 */
 }
 QPushButton#btnPlay:hover { background: $accent_hover; border-color: $accent_hover; }
 QPushButton#btnPlay:pressed { background: $accent_pressed; border-color: $accent_pressed; padding-top: 1px; }
 QPushButton#btnPlay:focus { border: 2px solid $text_primary; padding: 0; }
 QPushButton#btnPlay:disabled { background: $sunken; border-color: $divider; }
 QPushButton#btnPause {
-    background: $surface; border: 1px solid $border_strong; border-radius: 17px;
-    min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px; padding: 0;
+    background: $surface; border: 1px solid $border_strong; border-radius: 18px; padding: 0;
+    min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
 }
 QPushButton#btnPause:hover { background: $hover; border-color: $border_hover; }
 QPushButton#btnPause:pressed { background: $sunken; padding-top: 1px; }
 QPushButton#btnPause:focus { border: 2px solid $accent; padding: 0; }
 QPushButton#btnPause:disabled { background: $sunken; border-color: $divider; }
 
-/* ───────────── 侧栏曲库墙（LibraryPanel 是 QWidget → 纯 id 选择器 + WA_StyledBackground） ───────────── */
+/* ───────────── 侧栏曲库墙（全高 App Shell 侧栏；QWidget 子类 → 纯 id + WA_StyledBackground） ───────────── */
 #libraryPanel { background: $surface; border: none; border-right: 1px solid $divider; }
 #libraryPanel[dragOver="true"] { border-right: 1px solid $accent; }
+QFrame#brandBlock { background: transparent; border: none; }
+QLabel#brandTitle { font-size: 15px; font-weight: 700; color: $text_primary; }
+QLabel#brandSubtitle { font-size: 11px; font-weight: 500; color: $text_secondary; }
+QLabel#librarySection { font-size: 11px; font-weight: 600; color: $text_secondary; }
+QLabel#libraryCount { font-size: 11px; color: $text_tertiary; }
+QFrame#sidebarSep { background: $divider; border: none; min-height: 1px; max-height: 1px; }
 QLabel#libraryTitle { font-size: 13px; font-weight: 600; color: $text_primary; }
 
-/* ───────────── 空状态卡片 ───────────── */
-QFrame#dropZone { background: $surface; border: 1px solid $border; border-radius: 12px; }
-QFrame#dropZone:hover { border-color: $border_hover; }
-QFrame#dropZone[dragOver="true"] { border: 1px solid $accent; background: $accent_soft; }
+/* ───────────── 主卡内 DropZone：Hero（compact=false）↔ rail（compact=true） ───────────── */
+QFrame#dropZone[compact="false"] {
+    background: transparent; border: 1px solid transparent; border-radius: 13px;
+}
+QFrame#dropZone[compact="false"][dragOver="true"] {
+    background: $accent_soft; border: 1px solid $accent;
+}
+QFrame#dropZone[compact="true"] {
+    background: transparent; border: none; border-bottom: 1px solid $divider; border-radius: 0;
+}
+QFrame#dropZone[compact="true"][dragOver="true"] { background: $accent_soft; }
 QLabel#dropIcon {
     background: $accent_soft;
     border: 1px solid rgba($accent_rgb, 0.25);
-    border-radius: 12px;
+    border-radius: 16px;
 }
-QLabel#dropText { font-size: 13px; font-weight: 600; color: $text_primary; }
+QLabel#dropText { font-size: 15px; font-weight: 600; color: $text_primary; }
+QLabel#dropText[compact="true"] { font-size: 12px; font-weight: 400; color: $text_tertiary; }
+QLabel#dropText[dragOver="true"] { color: $accent_text; }
 QLabel#dropHint { font-size: 12px; color: $text_tertiary; }
+QLabel#dropShortcut { font-size: 12px; color: $text_tertiary; }
 
 /* ───────────── 结果表（外层 #tableCard 负责圆角边框） ───────────── */
-QFrame#tableCard { background: $surface; border: 1px solid $border; border-radius: 12px; }
+QFrame#tableCard { background: $surface; border: 1px solid $border; border-radius: 14px; }
 QFrame#tableCard[keyFocus="true"] { border: 1px solid $accent; }
 QTableWidget {
     background: transparent; border: none; outline: 0;
@@ -326,7 +374,7 @@ QListWidget {
     background: transparent; border: none; outline: 0;
     font-size: 13px; color: $text_primary;
 }
-QListWidget::item { height: 30px; padding: 0 10px; margin: 1px 0; border-radius: 6px; color: $text_primary; }
+QListWidget::item { height: 32px; padding: 0 10px; margin: 1px 0; border-radius: 8px; color: $text_primary; }
 QListWidget::item:hover { background: $hover; }
 QListWidget::item:selected { background: $accent_soft; color: $accent_text; }
 QListWidget::item:selected:hover { background: $accent_soft_hover; color: $accent_text; }
@@ -429,9 +477,9 @@ QLabel#dropHint[tone="warning"] { color: $warning; }
 QLabel#dropHint[tone="success"] { color: $success; }
 
 /* ───────────── 播放栏 ───────────── */
-QLabel#nowPlaying { font-size: 12px; color: $text_secondary; }
-QLabel#timeLabel { font-size: 12px; color: $text_secondary; }
+QLabel#nowPlaying { font-size: 13px; color: $text_secondary; font-weight: 400; }
 QLabel#nowPlaying[playing="true"] { color: $text_primary; font-weight: 600; }
+QLabel#timeLabel { font-size: 12px; color: $text_secondary; }
 
 /* ───────────── 对话框 ───────────── */
 QDialog QPushButton { min-height: 32px; max-height: 32px; padding: 0 16px; }
@@ -491,6 +539,37 @@ QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: t
 QSplitter::handle { background: transparent; }
 QSplitter::handle:hover { background: $divider; }
 QSplitter::handle:pressed { background: $accent_soft; }
+
+/* ───────────── ActionBar（h 32，仅 S1/S2 显示） ───────────── */
+QFrame#actionBar { background: transparent; border: none; }
+
+/* ───────────── Transport Dock（悬浮圆角卡 h 64） ───────────── */
+QFrame#transportDock { background: $surface; border: 1px solid $border; border-radius: 16px; }
+QLabel#dockTile {
+    background: $accent_soft;
+    border: 1px solid rgba($accent_rgb, 0.25);
+    border-radius: 8px;
+}
+
+/* ───────────── 设置对话框（左导航 184 + 右 QStackedWidget 五页） ───────────── */
+QFrame#settingsNav { background: $surface; border: none; border-right: 1px solid $divider; }
+QPushButton#settingsNavItem {
+    color: $text_primary; background: transparent; border: 1px solid transparent;
+    border-radius: 8px; padding: 0 10px; min-height: 32px; max-height: 32px;
+    font-size: 13px; font-weight: 500; text-align: left;
+}
+QPushButton#settingsNavItem:hover { background: $hover; }
+QPushButton#settingsNavItem:pressed { background: $sunken; padding-top: 1px; }
+QPushButton#settingsNavItem:focus { border: 1px solid $accent; }
+QPushButton#settingsNavItem:checked {
+    background: $accent_soft; color: $accent_text; border: 1px solid $accent; font-weight: 600;
+}
+QPushButton#settingsNavItem:checked:hover { background: $accent_soft_hover; }
+QPushButton#settingsNavItem:checked:focus { border: 2px solid $accent; padding: 0 9px; }
+QWidget#settingsContent { background: $bg; }
+QFrame#settingsCard { background: $surface; border: 1px solid $border; border-radius: 12px; }
+QFrame#settingsRowSep { background: $divider; border: none; min-height: 1px; max-height: 1px; }
+QLabel#sectionCaption { font-size: 11px; font-weight: 600; color: $text_secondary; }
 """
 
 _QSS_CACHE: dict = {}

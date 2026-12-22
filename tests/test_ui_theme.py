@@ -21,6 +21,7 @@ REQUIRED_TOKENS = {
     "text_inverse", "accent", "accent_hover", "accent_pressed", "accent_text",
     "accent_soft", "accent_soft_hover", "accent_grad_end", "accent_rgb",
     "success", "success_soft", "warning", "warning_soft", "danger", "danger_soft",
+    "shadow",          # v1.5.0：Dock 阴影基色（P1）
 }
 
 # 本轮新增 / 还债的 i18n key（zh/en 都必须存在且带值）
@@ -30,6 +31,10 @@ NEW_I18N_KEYS = (
     "tip_clip_suspect", "tip_bpm_review", "tip_tp_over", "tip_tp_warn",
     # Phase 4：表头 tooltip 全覆盖（c3/c5/c9）+ LUFS 偏差完整值进 tooltip
     "col_lufs_tip", "col_true_peak_tip", "col_clip_detail_tip", "tip_lufs_delta",
+    # v1.5.0 App Shell（layout_v2 §13：9 个 P0 + chip_error 备用）
+    "page_title_results", "brand_subtitle", "library_section", "tip_library_toggle",
+    "drop_rail", "drop_shortcut_hint", "chip_count", "chip_clip", "chip_error",
+    "now_playing_none",
 )
 
 # 定稿列宽（DD §3.5 / ux_spec §9.5；第 0 列占位值实际由 Stretch 接管）
@@ -71,6 +76,14 @@ class ThemeTokenTests(unittest.TestCase):
             self.assertNotIn("font-family", qss)      # 字体只在代码里设
             self.assertIn("QScrollBar::handle:vertical", qss)   # 滚动条重做已落地
             self.assertIn("QSplitter::handle", qss)
+            # v1.5.0 App Shell 规则（PageHeader / chips / Dock / 双栏设置 / dropZone 分态）
+            for marker in ("QFrame#pageHeader", "QPushButton#btnLibrary", "QLabel#chip",
+                           "QFrame#dropZone[compact=\"true\"]", "QFrame#transportDock",
+                           "QLabel#dockTile", "QFrame#settingsNav",
+                           "QPushButton#settingsNavItem", "QFrame#settingsCard",
+                           "QFrame#actionBar", "QLabel#brandSubtitle"):
+                self.assertIn(marker, qss, f"{name} 缺 {marker}")
+            self.assertNotIn("QFrame#topBar", qss)           # v1.4 topBar 已删除
 
     def test_stylesheet_is_cached(self):
         import theme
@@ -127,7 +140,7 @@ class UiBehaviourTests(unittest.TestCase):
     def test_glyph_pixmap_kinds_are_rendered_and_cached(self):
         """需要 QApplication（QPixmap）：图标现画 + 缓存（play/pause/…/chevron）。"""
         import theme
-        for kind in ("play", "pause", "wave", "brand", "search", "check",
+        for kind in ("play", "pause", "wave", "brand", "sidebar", "search", "check",
                      "chevron", "chevron_up", "chevron_down"):
             pm = theme.glyph_pixmap(kind, 16, 16, "#FF0000")
             self.assertFalse(pm.isNull(), kind)

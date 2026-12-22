@@ -4,10 +4,10 @@
 
 ## 下载与安装
 
-在 [GitHub Releases](https://github.com/zyding123/audio-analysis-app/releases/latest) 下载 **v1.4.0**（macOS）：
+在 [GitHub Releases](https://github.com/zyding123/audio-analysis-app/releases/latest) 下载 **v1.5.0**（macOS）：
 
-- **macOS · Apple Silicon（M 系列）**：`audio-analysis-v1.4.0-macos-arm64.dmg`，打开后将“音频分析”拖入 Applications。
-- **macOS · Intel**：`audio-analysis-v1.4.0-macos-x86_64.dmg`，同上。
+- **macOS · Apple Silicon（M 系列）**：`audio-analysis-v1.5.0-macos-arm64.dmg`，打开后将“音频分析”拖入 Applications。
+- **macOS · Intel**：`audio-analysis-v1.5.0-macos-x86_64.dmg`，同上。
 
 > Windows x64 版暂时停留在 **v1.3.0**（`audio-analysis-v1.3.0-windows-x64-setup.exe`），后续统一更新到新版界面。
 
@@ -18,6 +18,16 @@
 应用仅做本地处理，不上传音频。
 
 ![主界面](screenshots/main.png)
+
+## v1.5.0 更新（App Shell 版式 + 动效系统 · macOS）
+
+- **版式重排**：全高侧栏（品牌/搜索/曲库/底部操作）+ 主区页标题「分析结果」与计数/削波/异常芯片 +
+  ActionBar（仅在有结果时出现）+ 一张主卡（空态 Hero ↔ 56px 拖入条 + 表格）+ 悬浮 Transport Dock。
+- **设置对话框改双栏**：左导航 5 项 + 右侧内容页（720×520）。
+- **动效系统**（`motion.py`）：曲库侧栏 220ms 平滑开合（连点可从当前宽度反向）、Hero↔拖入条与
+  ActionBar 同帧让位、主题切换整窗交叉淡入、对话框/设置切页淡入、进度平滑、SeekBar 光晕缓入缓出；
+  尊重系统「减弱动态效果」；hover/选中/色变保持瞬时。
+- 测量逻辑、数据、列宽预算与全部功能不变；历史记录与曲库保留。
 
 ## v1.4.0 更新（界面重设计 · macOS）
 
@@ -139,6 +149,7 @@ GitHub Actions 在推送代码时并行检查两个平台；主分支通过检�
 - `charts.py`：多声道频谱与图表生成
 - `updater.py`：应用内更新（检查 / 下载 / SHA-256 校验 / 安装）
 - `theme.py`：双主题设计 token、QSS 模板、调色板与自绘图标
+- `motion.py`：动效 token 与补间助手（时长/缓动、可中断动画、减少动效）
 - `version.py`：版本号与构建号
 - `build_macos.sh` / `build_windows.ps1` / `installer.iss` / `version_info.txt`：双平台构建与安装包
 - `tests/`：自动回归检查

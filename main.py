@@ -31,12 +31,14 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QFrame, QTableWidget, QTableWidgetItem,
     QHeaderView, QProgressBar, QFileDialog, QAbstractItemView, QMessageBox,
-    QDialog, QFormLayout, QGroupBox, QComboBox, QDoubleSpinBox, QCheckBox,
+    QDialog, QFormLayout, QComboBox, QDoubleSpinBox, QCheckBox,
     QSplitter, QListWidget, QListWidgetItem, QLineEdit, QStyle, QAbstractSpinBox,
     QSizePolicy, QScrollArea, QStyledItemDelegate, QAbstractButton,
+    QStackedWidget, QButtonGroup, QGraphicsOpacityEffect,
 )
 
-# 主题层（token / QSS 模板 / QPalette / 自绘图标）
+# 主题层（token / QSS 模板 / QPalette / 自绘图标）与动效层（v1.5.0）
+import motion
 import theme as ui_theme
 from theme import glyph_pixmap, mono_font, repolish, style_variant
 
@@ -251,8 +253,8 @@ _T = {
     "clip_ok": ("未检出", "Not detected"),
     "no_clip": ("无满幅削波", "No full-scale clipping"),
     "drop_title": ("将音频文件或文件夹拖到这里", "Drop audio files or folders here"),
-    "drop_hint": ("支持 WAV / AIFF / FLAC / MP3 / M4A / AAC / OGG 等 · 后台自动分析，无需播放",
-                   "Supports WAV / AIFF / FLAC / MP3 / M4A / AAC / OGG · auto-analyzes in background"),
+    "drop_hint": ("支持 WAV / AIFF / FLAC / MP3 / M4A / AAC / OGG 等\n后台自动分析，无需播放",
+                   "Supports WAV / AIFF / FLAC / MP3 / M4A / AAC / OGG\n· auto-analyzes in background"),
     # ── 更新与关于 ──
     "group_update": ("更新与关于", "Update & About"),
     "label_current_version": ("当前版本：", "Current version:"),
@@ -307,6 +309,17 @@ _T = {
                     "Batch audio measurement: integrated LUFS / LRA / true peak / spectral centroid / full-scale clipping / BPM, with built-in spectrogram and spectrum charts."),
     "about_github": ("GitHub 项目主页：", "GitHub project home:"),
     "btn_ok": ("好", "OK"),
+    # ── v1.5.0 App Shell / 排版 v2（layout_v2 §13；占位符 zh/en 同名）──
+    "page_title_results": ("分析结果", "Analysis Results"),
+    "brand_subtitle": ("响度 · 峰值 · 频谱", "Loudness · Peak · Spectrum"),
+    "library_section": ("曲库", "Library"),
+    "tip_library_toggle": ("显示 / 隐藏曲库", "Show / hide library"),
+    "drop_rail": ("拖入文件或文件夹以追加", "Drop files or folders to append"),
+    "drop_shortcut_hint": ("或按 {sc} 打开文件", "or press {sc} to open files"),
+    "chip_count": ("{n} 首", "{n} track(s)"),
+    "chip_clip": ("⚠ {n} 首削波", "⚠ {n} clipped"),
+    "chip_error": ("{n} 项异常", "{n} issue(s)"),
+    "now_playing_none": ("未在播放", "Not playing"),
 }
 
 
@@ -422,7 +435,10 @@ class LibraryItem:
 
 
 class LibraryPanel(QWidget):
-    """左侧曲库边栏：暂存歌曲（不立即分析），双击才进入右侧分析界面。"""
+    """左侧曲库边栏（App Shell 全高侧栏）：品牌区 / 搜索 / 曲库小节+列表 / 底部操作区。
+
+    双击条目才进入右侧分析（暂存不立即分析）；拖放、搜索、多选删除逻辑不变。
+    """
 
     activate_requested = Signal(str)   # 双击条目 → 文件路径
     data_changed = Signal()            # 增删后发射（用于持久化）
@@ -439,22 +455,91 @@ class LibraryPanel(QWidget):
         self.setMaximumWidth(380)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(8)
+        layout.setContentsMargins(12, 12, 12, 10)
+        layout.setSpacing(0)
 
-        self.title_label = QLabel(tr("library_title"))
-        self.title_label.setObjectName("libraryTitle")
-        layout.addWidget(self.title_label)
+        # ── 品牌区 h36：26 瓦片 + 「音频分析」15/700 + 副标 11/500
+        self.brand_block = QFrame()
+        self.brand_block.setObjectName("brandBlock")
+        self.brand_block.setFixedHeight(36)
+        brand_row = QHBoxLayout(self.brand_block)
+        brand_row.setContentsMargins(0, 0, 0, 0)
+        brand_row.setSpacing(10)
+        self.brand_mark = QLabel()
+        self.brand_mark.setObjectName("brandMark")
+        self.brand_mark.setFixedSize(26, 26)
+        self.brand_mark.setAlignment(Qt.AlignCenter)
+        self.brand_mark.setAccessibleName("")
+        self.brand_title = QLabel(tr("app_title"))
+        self.brand_title.setObjectName("brandTitle")
+        self.brand_sub = QLabel(tr("brand_subtitle"))
+        self.brand_sub.setObjectName("brandSubtitle")
+        brand_text = QVBoxLayout()
+        brand_text.setContentsMargins(0, 0, 0, 0)
+        brand_text.setSpacing(1)
+        brand_text.addWidget(self.brand_title)
+        brand_text.addWidget(self.brand_sub)
+        brand_row.addWidget(self.brand_mark, 0, Qt.AlignVCenter)
+        brand_row.addLayout(brand_text, 1)
+        layout.addWidget(self.brand_block)
 
+        layout.addSpacing(12)
+
+        # 搜索框（前置放大镜；占位符/清除按钮沿用）
         self.search_box = QLineEdit()
         self.search_box.setObjectName("librarySearch")
         self.search_box.setPlaceholderText(tr("library_search_ph"))
         self.search_box.setClearButtonEnabled(True)
         self.search_box.textChanged.connect(self._refresh)
-        # 前置放大镜（自绘图标，跟随主题色）
         self._search_action = self.search_box.addAction(
             QIcon(), QLineEdit.ActionPosition.LeadingPosition)
         layout.addWidget(self.search_box)
+
+        layout.addSpacing(12)
+
+        # 小节行 h18：曲库（11/600）…… 计数（mono 11）
+        self.section_row = QWidget()
+        self.section_row.setFixedHeight(18)
+        sr = QHBoxLayout(self.section_row)
+        sr.setContentsMargins(0, 0, 0, 0)
+        sr.setSpacing(6)
+        self.section_label = QLabel(tr("library_section"))
+        self.section_label.setObjectName("librarySection")
+        self.count_label = QLabel("0")
+        self.count_label.setObjectName("libraryCount")
+        self.count_label.setFont(mono_font(11))
+        self.count_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        sr.addWidget(self.section_label, 0, Qt.AlignVCenter)
+        sr.addStretch(1)
+        sr.addWidget(self.count_label, 0, Qt.AlignVCenter)
+        layout.addWidget(self.section_row)
+
+        layout.addSpacing(4)
+        self.hint_label = QLabel(tr("library_hint"))
+        self.hint_label.setObjectName("dropHint")
+        self.hint_label.setWordWrap(True)
+        layout.addWidget(self.hint_label)
+        layout.addSpacing(6)
+
+        self.list_widget = QListWidget()
+        self.list_widget.setSelectionMode(QAbstractItemView.SingleSelection)
+        # 像素级滚动（默认 ScrollPerItem 会让滚轮一格一格跳，「生硬」的主因）
+        self.list_widget.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.list_widget.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.list_widget.setMouseTracking(True)                 # ::item:hover 需要
+        self.list_widget.viewport().setMouseTracking(True)
+        self.list_widget.setTabKeyNavigation(False)
+        self.list_widget.itemDoubleClicked.connect(self._on_double_click)
+        self.list_widget.itemSelectionChanged.connect(self._update_delete_btn)
+        layout.addWidget(self.list_widget, stretch=1)
+
+        # ── 底部操作区：1px divider 之上留 8 → 三按钮（添加 stretch / 多选 / 删除）
+        layout.addSpacing(8)
+        footer_sep = QFrame()
+        footer_sep.setObjectName("sidebarSep")
+        footer_sep.setFixedHeight(1)
+        layout.addWidget(footer_sep)
+        layout.addSpacing(8)
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(6)
@@ -475,40 +560,29 @@ class LibraryPanel(QWidget):
         btn_row.addWidget(self.btn_delete)
         layout.addLayout(btn_row)
 
-        self.hint_label = QLabel(tr("library_hint"))
-        self.hint_label.setObjectName("dropHint")
-        self.hint_label.setWordWrap(True)
-        layout.addWidget(self.hint_label)
-
-        self.list_widget = QListWidget()
-        self.list_widget.setSelectionMode(QAbstractItemView.SingleSelection)
-        # 像素级滚动（默认 ScrollPerItem 会让滚轮一格一格跳，「生硬」的主因）
-        self.list_widget.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
-        self.list_widget.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
-        self.list_widget.setMouseTracking(True)                 # ::item:hover 需要
-        self.list_widget.viewport().setMouseTracking(True)
-        self.list_widget.setTabKeyNavigation(False)
-        self.list_widget.itemDoubleClicked.connect(self._on_double_click)
-        self.list_widget.itemSelectionChanged.connect(self._update_delete_btn)
-        layout.addWidget(self.list_widget, stretch=1)
-
         self.refresh_assets()
 
     # ---- 主题资产 ----
     def refresh_assets(self):
-        """主题切换后重生成搜索框前置图标。"""
-        if self._search_action is None:
-            return
-        self._search_action.setIcon(QIcon(glyph_pixmap(
-            "search", 14, 14, _CURRENT["text_tertiary"], self.devicePixelRatioF())))
+        """主题切换后重生成搜索框前置图标 + 品牌瓦片（26×26，glyph 16）。"""
+        t = _CURRENT
+        dpr = self.devicePixelRatioF()
+        if self._search_action is not None:
+            self._search_action.setIcon(QIcon(glyph_pixmap(
+                "search", 14, 14, t["text_tertiary"], dpr)))
+        self.brand_mark.setPixmap(glyph_pixmap("brand", 16, 16, t["accent_text"], dpr))
 
     def retranslate(self):
-        self.title_label.setText(tr("library_title"))
+        self.brand_title.setText(tr("app_title"))
+        self.brand_sub.setText(tr("brand_subtitle"))
+        self.section_label.setText(tr("library_section"))
         self.search_box.setPlaceholderText(tr("library_search_ph"))
         self.search_box.setAccessibleName(tr("library_search_ph"))
         self.btn_add.setText(tr("btn_add"))
+        self.btn_add.setToolTip(tr("btn_add"))
         self.btn_multi.setText(tr("btn_multi"))
         self.btn_delete.setText(tr("btn_delete"))
+        self._update_count()
         self._set_hint_state()
 
     # ---- 数据访问 ----
@@ -550,9 +624,14 @@ class LibraryPanel(QWidget):
             item = QListWidgetItem(it.filename)
             item.setData(Qt.UserRole, it.path)
             item.setToolTip(it.path)
-            item.setSizeHint(QSize(0, 30))      # 行高 30（QSS height 兜底）
+            item.setSizeHint(QSize(0, 32))      # 行高 32（QSS height 兜底；v2）
             self.list_widget.addItem(item)
+        self._update_count()
         self._set_hint_state()
+
+    def _update_count(self):
+        """小节行右侧计数（全部曲库条目数，mono 11）。"""
+        self.count_label.setText(str(len(self._items)))
 
     def _on_double_click(self, item):
         path = item.data(Qt.UserRole)
@@ -774,22 +853,155 @@ def apply_theme(app: QApplication, theme: str):
 # 设置对话框
 # =========================================================================
 
-class SettingsDialog(QDialog):
+class _FadeInDialog(QDialog):
+    """对话框内容层一次性 140ms 淡入（reduce-motion 直接显示；不动 windowOpacity）。"""
+
+    def _wrap_body(self, body: QWidget):
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(body)
+        self._body = body
+        self._open_shown = False
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._open_shown or motion.prefers_reduced_motion():
+            self._open_shown = True
+            return
+        self._open_shown = True
+        body = getattr(self, "_body", None)
+        if body is None:
+            return
+        eff = QGraphicsOpacityEffect(body)
+        eff.setOpacity(0.0)
+        body.setGraphicsEffect(eff)
+        motion.tween(self, "dlg_in", start=0.0, end=1.0, ms=motion.DUR_FAST,
+                     apply=eff.setOpacity,
+                     on_done=lambda: body.setGraphicsEffect(None))
+
+
+class SettingsDialog(_FadeInDialog):
+    """设置（v1.5.0 双栏）：左导航 184 + 右 QStackedWidget 五页 + footer 取消/保存。
+
+    所有测试/逻辑依赖的字段与行为（update_status/update_progress/btn_download_install/
+    btn_view_release/btn_check_update/auto_check_update/btn_about/…）全部保留；
+    `_save()` 与更新流程方法不变。
+    """
+
+    NAV_KEYS = ("group_appearance", "group_language", "group_analysis",
+                "group_behavior", "group_update")
+
     def __init__(self, config: AppConfig, parent=None):
         super().__init__(parent)
         self.config = config
         self.setWindowTitle(f"{tr('settings_title')} · v{APP_VERSION}")
-        self.setMinimumWidth(460)
         self.setModal(True)
+        self.resize(720, 520)
+        self.setMinimumSize(640, 460)
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(20, 20, 20, 18)
-        root.setSpacing(12)
+        # 更新流程状态（先建字段：页面构建 / retranslate 都可能用到）
+        self._update_info = None        # 检查到的新版本
+        self._check_worker = None
+        self._dl_worker = None
+        self._prep_worker = None
+        self._staged_path = ""          # 已下载/暂存、等待安装的包
+        self._dl_dest = ""
 
-        # ── 外观 ──
-        self.gb_appearance = QGroupBox(tr("group_appearance"))
-        form_a = QFormLayout(self.gb_appearance)
-        self._style_form(form_a)
+        body = QWidget()
+        self._wrap_body(body)
+        root = QHBoxLayout(body)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        # ── 左导航 184（5 项复用 group_* 文案；选中软青底 + 青边）
+        self.nav_frame = QFrame()
+        self.nav_frame.setObjectName("settingsNav")
+        self.nav_frame.setFixedWidth(184)
+        nav_layout = QVBoxLayout(self.nav_frame)
+        nav_layout.setContentsMargins(8, 16, 8, 12)
+        nav_layout.setSpacing(2)
+        self.nav_group = QButtonGroup(self)
+        self.nav_group.setExclusive(True)
+        self.nav_buttons = []
+        for i, key in enumerate(self.NAV_KEYS):
+            btn = QPushButton(tr(key))
+            btn.setObjectName("settingsNavItem")
+            btn.setCheckable(True)
+            btn.setAutoDefault(False)
+            btn.clicked.connect(lambda checked=False, idx=i: self._show_page(idx))
+            self.nav_group.addButton(btn, i)
+            self.nav_buttons.append(btn)
+            nav_layout.addWidget(btn)
+        nav_layout.addStretch(1)
+        root.addWidget(self.nav_frame)
+
+        # ── 右内容（canvas）：QStackedWidget 五页 + footer（取消 / 保存）
+        content = QWidget()
+        content.setObjectName("settingsContent")
+        content.setAttribute(Qt.WA_StyledBackground, True)
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(24, 20, 24, 16)
+        content_layout.setSpacing(12)
+
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self._build_page_appearance())
+        self.stack.addWidget(self._build_page_language())
+        self.stack.addWidget(self._build_page_analysis())
+        self.stack.addWidget(self._build_page_behavior())
+        self.stack.addWidget(self._build_page_update())
+        content_layout.addWidget(self.stack, 1)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+        btn_row.addStretch(1)
+        self.btn_cancel = QPushButton(tr("btn_cancel"))
+        style_variant(self.btn_cancel, "secondary")
+        self.btn_cancel.clicked.connect(self.reject)
+        self.btn_save = QPushButton(tr("btn_save"))
+        style_variant(self.btn_save, "primary")
+        self.btn_save.setObjectName("dlgPrimary")
+        repolish(self.btn_save)
+        self.btn_save.clicked.connect(self._save)
+        btn_row.addWidget(self.btn_cancel)
+        btn_row.addWidget(self.btn_save)
+        content_layout.addLayout(btn_row)
+        root.addWidget(content, 1)
+
+        # 默认按钮必须是「保存」：否则 Qt 会把创建顺序里第一个 autoDefault 按钮当默认按钮
+        for b in (self.btn_about, self.btn_check_update, self.btn_view_release,
+                  self.btn_cancel_download, self.btn_download_install, self.btn_cancel,
+                  *self.nav_buttons):
+            b.setAutoDefault(False)
+        self.btn_save.setDefault(True)
+        QWidget.setTabOrder(self.btn_cancel, self.btn_save)
+
+        self._show_page(0, animate=False)
+
+    # ---- 页骨架 ----
+    @staticmethod
+    def _page_with_card():
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(12)
+        card = QFrame()
+        card.setObjectName("settingsCard")
+        lay.addWidget(card)
+        lay.addStretch(1)
+        return page, card
+
+    @staticmethod
+    def _row_sep() -> QFrame:
+        sep = QFrame()
+        sep.setObjectName("settingsRowSep")
+        sep.setFixedHeight(1)
+        return sep
+
+    def _build_page_appearance(self):
+        page, card = self._page_with_card()
+        form = QFormLayout(card)
+        self._style_form(form)
         self.theme_combo = QComboBox()
         self.theme_combo.addItem(tr("theme_light"), THEME_LIGHT)
         self.theme_combo.addItem(tr("theme_dark"), THEME_DARK)
@@ -798,69 +1010,74 @@ class SettingsDialog(QDialog):
         idx_map = {THEME_LIGHT: 0, THEME_DARK: 1, THEME_AUTO: 2}
         self.theme_combo.setCurrentIndex(idx_map.get(cur, 2))
         self.label_theme = QLabel(tr("label_theme"))
-        form_a.addRow(self.label_theme, self.theme_combo)
+        form.addRow(self.label_theme, self.theme_combo)
         self.theme_hint = QLabel(tr("theme_hint"))
         self.theme_hint.setWordWrap(True)
         self.theme_hint.setObjectName("dropHint")
-        form_a.addRow("", self.theme_hint)
-        root.addWidget(self.gb_appearance)
+        form.addRow("", self.theme_hint)
+        return page
 
-        # ── 语言 ──
-        self.gb_language = QGroupBox(tr("group_language"))
-        form_lang = QFormLayout(self.gb_language)
-        self._style_form(form_lang)
+    def _build_page_language(self):
+        page, card = self._page_with_card()
+        form = QFormLayout(card)
+        self._style_form(form)
         self.lang_combo = QComboBox()
         self.lang_combo.addItem(tr("lang_zh"), "zh")
         self.lang_combo.addItem(tr("lang_en"), "en")
         cur_lang = self.config.get(AppConfig.KEY_LANGUAGE)
         self.lang_combo.setCurrentIndex(0 if cur_lang == "zh" else 1)
         self.label_language = QLabel(tr("label_language"))
-        form_lang.addRow(self.label_language, self.lang_combo)
-        root.addWidget(self.gb_language)
+        form.addRow(self.label_language, self.lang_combo)
+        return page
 
-        # ── 分析 ──
-        self.gb_analysis = QGroupBox(tr("group_analysis"))
-        form_an = QFormLayout(self.gb_analysis)
-        self._style_form(form_an)
+    def _build_page_analysis(self):
+        page, card = self._page_with_card()
+        form = QFormLayout(card)
+        self._style_form(form)
         self.target_lufs = QDoubleSpinBox()
         self.target_lufs.setRange(-30.0, -6.0)
         self.target_lufs.setSingleStep(0.5)
         self.target_lufs.setSuffix(" LUFS")
         self.target_lufs.setValue(float(self.config.get(AppConfig.KEY_TARGET_LUFS)))
         self.label_target_lufs = QLabel(tr("label_target_lufs"))
-        form_an.addRow(self.label_target_lufs, self.target_lufs)
+        form.addRow(self.label_target_lufs, self.target_lufs)
         self.tp_warn = QDoubleSpinBox()
         self.tp_warn.setRange(-6.0, 6.0)
         self.tp_warn.setSingleStep(0.5)
         self.tp_warn.setSuffix(" dBTP")
         self.tp_warn.setValue(float(self.config.get(AppConfig.KEY_TRUE_PEAK_WARN)))
         self.label_tp_warn = QLabel(tr("label_tp_warn"))
-        form_an.addRow(self.label_tp_warn, self.tp_warn)
+        form.addRow(self.label_tp_warn, self.tp_warn)
         self.lufs_hint = QLabel(tr("lufs_hint"))
         self.lufs_hint.setWordWrap(True)
         self.lufs_hint.setObjectName("dropHint")
-        form_an.addRow("", self.lufs_hint)
-        root.addWidget(self.gb_analysis)
+        form.addRow("", self.lufs_hint)
+        return page
 
-        # ── 行为 ──
-        self.gb_behavior = QGroupBox(tr("group_behavior"))
-        v_b = QVBoxLayout(self.gb_behavior)
+    def _build_page_behavior(self):
+        page, card = self._page_with_card()
+        v = QVBoxLayout(card)
+        v.setContentsMargins(14, 12, 14, 12)
+        v.setSpacing(8)
         self.append_check = QCheckBox(tr("label_append_on_drop"))
         self.append_check.setChecked(bool(self.config.get(AppConfig.KEY_APPEND_ON_DROP)))
-        v_b.addWidget(self.append_check)
+        v.addWidget(self.append_check)
         self.clear_start_check = QCheckBox(tr("label_clear_on_start"))
         self.clear_start_check.setChecked(bool(self.config.get(AppConfig.KEY_CLEAR_ON_START)))
-        v_b.addWidget(self.clear_start_check)
+        v.addWidget(self.clear_start_check)
         self.auto_add_library_check = QCheckBox(tr("label_auto_add_library"))
         self.auto_add_library_check.setChecked(bool(self.config.get(AppConfig.KEY_AUTO_ADD_LIBRARY)))
-        v_b.addWidget(self.auto_add_library_check)
-        root.addWidget(self.gb_behavior)
+        v.addWidget(self.auto_add_library_check)
+        return page
 
-        # ── 更新与关于 ──
-        self.gb_update = QGroupBox(tr("group_update"))
-        v_u = QVBoxLayout(self.gb_update)
-        v_u.setSpacing(8)
+    def _build_page_update(self):
+        page, card = self._page_with_card()
+        v = QVBoxLayout(card)
+        v.setContentsMargins(14, 12, 14, 12)
+        v.setSpacing(10)
+
         row_ver = QHBoxLayout()
+        row_ver.setSpacing(8)
         self.label_current_version = QLabel(tr("label_current_version"))
         self.version_label = QLabel(f"v{APP_VERSION}")
         self.version_label.setFont(mono_font(12))
@@ -871,9 +1088,12 @@ class SettingsDialog(QDialog):
         style_variant(self.btn_about, "secondary")
         self.btn_about.clicked.connect(self._open_about)
         row_ver.addWidget(self.btn_about)
-        v_u.addLayout(row_ver)
+        v.addLayout(row_ver)
+
+        v.addWidget(self._row_sep())
 
         row_check = QHBoxLayout()
+        row_check.setSpacing(8)
         self.update_status = QLabel("")
         self.update_status.setWordWrap(True)
         self.update_status.setObjectName("dropHint")
@@ -882,7 +1102,7 @@ class SettingsDialog(QDialog):
         style_variant(self.btn_check_update, "secondary")
         self.btn_check_update.clicked.connect(lambda: self._check_update(manual=True))
         row_check.addWidget(self.btn_check_update)
-        v_u.addLayout(row_check)
+        v.addLayout(row_check)
 
         self.update_progress = QProgressBar()
         self.update_progress.setObjectName("updateProgress")
@@ -890,13 +1110,14 @@ class SettingsDialog(QDialog):
         self.update_progress.setValue(0)
         self.update_progress.setTextVisible(False)   # 6px 胶囊条，百分比由下方文案承担
         self.update_progress.hide()
-        v_u.addWidget(self.update_progress)
+        v.addWidget(self.update_progress)
         self.update_progress_label = QLabel("")
         self.update_progress_label.setObjectName("dropHint")
         self.update_progress_label.hide()
-        v_u.addWidget(self.update_progress_label)
+        v.addWidget(self.update_progress_label)
 
         row_act = QHBoxLayout()
+        row_act.setSpacing(8)
         row_act.addStretch(1)
         self.btn_view_release = QPushButton(tr("btn_view_release"))
         style_variant(self.btn_view_release, "ghost")
@@ -913,51 +1134,57 @@ class SettingsDialog(QDialog):
         self.btn_download_install.clicked.connect(self._download_or_install)
         self.btn_download_install.hide()
         row_act.addWidget(self.btn_download_install)
-        v_u.addLayout(row_act)
+        v.addLayout(row_act)
+
+        v.addWidget(self._row_sep())
 
         self.auto_check_update = QCheckBox(tr("label_auto_check_update"))
         self.auto_check_update.setChecked(bool(self.config.get(AppConfig.KEY_AUTO_CHECK_UPDATE)))
-        v_u.addWidget(self.auto_check_update)
-        root.addWidget(self.gb_update)
+        v.addWidget(self.auto_check_update)
+        return page
 
-        # 更新流程状态
-        self._update_info = None        # 检查到的新版本
-        self._check_worker = None
-        self._dl_worker = None
-        self._prep_worker = None
-        self._staged_path = ""          # 已下载/暂存、等待安装的包
-        self._dl_dest = ""
+    # ---- 导航切页（新页 140ms 淡入；窗口尺寸不动） ----
+    def _show_page(self, index: int, animate: bool = True):
+        index = max(0, min(self.stack.count() - 1, int(index)))
+        for i, b in enumerate(self.nav_buttons):
+            b.setChecked(i == index)
+        if not animate or index == self.stack.currentIndex():
+            self.stack.setCurrentIndex(index)
+            return
+        prev = getattr(self, "_anim_page", None)
+        if prev is not None:
+            try:
+                prev.setGraphicsEffect(None)
+            except RuntimeError:
+                pass
+            self._anim_page = None
+        self.stack.setCurrentIndex(index)
+        page = self.stack.currentWidget()
+        if page is None or motion.prefers_reduced_motion():
+            return
+        eff = QGraphicsOpacityEffect(page)
+        eff.setOpacity(0.0)
+        page.setGraphicsEffect(eff)
+        self._anim_page = page
 
-        # ── 按钮 ──
-        btn_row = QHBoxLayout()
-        btn_row.addStretch(1)
-        self.btn_cancel = QPushButton(tr("btn_cancel"))
-        style_variant(self.btn_cancel, "secondary")
-        self.btn_cancel.clicked.connect(self.reject)
-        self.btn_save = QPushButton(tr("btn_save"))
-        style_variant(self.btn_save, "primary")
-        self.btn_save.setObjectName("dlgPrimary")
-        repolish(self.btn_save)
-        self.btn_save.clicked.connect(self._save)
-        btn_row.addWidget(self.btn_cancel)
-        btn_row.addWidget(self.btn_save)
-        root.addLayout(btn_row)
+        def _done():
+            if getattr(self, "_anim_page", None) is page:
+                self._anim_page = None
+            try:
+                page.setGraphicsEffect(None)
+            except RuntimeError:
+                pass
 
-        # 默认按钮必须是「保存」：否则 Qt 会把创建顺序里第一个 autoDefault 按钮
-        # （btn_about）当成默认按钮，回车弹出「关于…」。
-        for b in (self.btn_about, self.btn_check_update, self.btn_view_release,
-                  self.btn_cancel_download, self.btn_download_install, self.btn_cancel):
-            b.setAutoDefault(False)
-        self.btn_save.setDefault(True)
-        QWidget.setTabOrder(self.btn_cancel, self.btn_save)
+        motion.tween(self, "page_in", start=0.0, end=1.0, ms=motion.DUR_FAST,
+                     apply=eff.setOpacity, on_done=_done)
 
     @staticmethod
     def _style_form(form: QFormLayout):
-        """表单行：行距 10、标签右对齐（与 GroupBox 卡片内边距对齐）。"""
-        form.setContentsMargins(0, 4, 0, 0)
+        """卡片内表单：padding 14/12、列距 12、行距 10、标签左对齐（v2 双栏）。"""
+        form.setContentsMargins(14, 12, 14, 12)
         form.setHorizontalSpacing(12)
         form.setVerticalSpacing(10)
-        form.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
 
     def _set_update_status(self, text: str, tone: str = ""):
@@ -969,10 +1196,8 @@ class SettingsDialog(QDialog):
 
     def retranslate(self):
         self.setWindowTitle(f"{tr('settings_title')} · v{APP_VERSION}")
-        self.gb_appearance.setTitle(tr("group_appearance"))
-        self.gb_language.setTitle(tr("group_language"))
-        self.gb_analysis.setTitle(tr("group_analysis"))
-        self.gb_behavior.setTitle(tr("group_behavior"))
+        for btn, key in zip(self.nav_buttons, self.NAV_KEYS):
+            btn.setText(tr(key))
         self.theme_combo.setItemText(0, tr("theme_light"))
         self.theme_combo.setItemText(1, tr("theme_dark"))
         self.theme_combo.setItemText(2, tr("theme_auto"))
@@ -985,7 +1210,6 @@ class SettingsDialog(QDialog):
         self.append_check.setText(tr("label_append_on_drop"))
         self.clear_start_check.setText(tr("label_clear_on_start"))
         self.auto_add_library_check.setText(tr("label_auto_add_library"))
-        self.gb_update.setTitle(tr("group_update"))
         self.label_current_version.setText(tr("label_current_version"))
         self.btn_about.setText(tr("btn_about"))
         self.btn_check_update.setText(tr("btn_check_update"))
@@ -1069,7 +1293,8 @@ class SettingsDialog(QDialog):
             self.btn_view_release.hide()
 
     def begin_update_download(self, info):
-        """供主窗口自动检查后调用：打开设置即开始下载指定版本。"""
+        """供主窗口自动检查后调用：打开设置即开始下载指定版本（并切到「更新与关于」页）。"""
+        self._show_page(4, animate=False)
         self._update_info = info
         self._set_update_status(tr("update_found", new=info.version, cur=APP_VERSION))
         self.btn_view_release.show()
@@ -1253,13 +1478,15 @@ class SettingsDialog(QDialog):
 # 关于对话框
 # =========================================================================
 
-class AboutDialog(QDialog):
+class AboutDialog(_FadeInDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle(tr("about_title"))
         self.setModal(True)
         self.setMinimumWidth(440)
-        root = QVBoxLayout(self)
+        body = QWidget()
+        self._wrap_body(body)
+        root = QVBoxLayout(body)
         root.setContentsMargins(20, 20, 20, 18)
         root.setSpacing(12)
 
@@ -1288,6 +1515,7 @@ class AboutDialog(QDialog):
         row.addStretch(1)
         ok = QPushButton(tr("btn_ok"))
         style_variant(ok, "primary")
+        ok.setAutoDefault(False)
         ok.setDefault(True)                      # 回车 = 好
         ok.clicked.connect(self.accept)
         row.addWidget(ok)
@@ -1334,7 +1562,8 @@ class SeekBar(QWidget):
         self._marks = []          # 削波位置（毫秒，float）
         self._dragging = False
         self._grab_offset = 0.0   # 抓住播放头时的相对偏移（像素）
-        self._hovering = False    # 指针悬停在控件上（P1：光晕增强）
+        self._hovering = False    # 指针悬停在控件上
+        self._hover_t = 0.0       # 光晕强度 0→1（140ms 渐变；拖动时锁 1）
 
     # ---- 数据接口（与 QSlider 保持同名，便于调用方统一）----
     def setRange(self, lo, hi):
@@ -1401,6 +1630,9 @@ class SeekBar(QWidget):
             self.setValue(self._x_to_value(x))
         self._dragging = True
         self.setCursor(Qt.ClosedHandCursor)
+        if self._hover_t < 1.0:
+            motion.tween(self, "seek_hover", start=self._hover_t, end=1.0,
+                         ms=motion.DUR_FAST, apply=self._set_hover_t)
         self.seekStarted.emit()
         event.accept()
 
@@ -1418,17 +1650,27 @@ class SeekBar(QWidget):
             self.setValue(self._x_to_value(x))
             self.seekFinished.emit(self.value())
             self.setCursor(Qt.PointingHandCursor)
+            if not self.rect().contains(event.position().toPoint()):
+                motion.tween(self, "seek_hover", start=self._hover_t, end=0.0,
+                             ms=motion.DUR_FAST, apply=self._set_hover_t)
             event.accept()
 
-    # ---- hover（P1：光晕变亮 + 拖动光标切换；不改任何定位/信号逻辑）----
+    # ---- hover（P1：光晕 140ms 渐变 + 拖动光标切换；不改定位/命中/信号）----
+    def _set_hover_t(self, t):
+        self._hover_t = max(0.0, min(1.0, float(t)))
+        self.update()
+
     def enterEvent(self, event):
         self._hovering = True
-        self.update()
+        motion.tween(self, "seek_hover", start=self._hover_t, end=1.0,
+                     ms=motion.DUR_FAST, apply=self._set_hover_t)
         super().enterEvent(event)
 
     def leaveEvent(self, event):
         self._hovering = False
-        self.update()
+        if not self._dragging:
+            motion.tween(self, "seek_hover", start=self._hover_t, end=0.0,
+                         ms=motion.DUR_FAST, apply=self._set_hover_t)
         super().leaveEvent(event)
 
     # ---- 绘制 ----
@@ -1449,8 +1691,10 @@ class SeekBar(QWidget):
             handle_col = QColor(t["text_primary"] if dark else t["accent_text"])
             mark_col = QColor(t["danger"])
             glow_col = QColor(t["accent"])
-            glow_alpha = 0.22 if self._hovering or self._dragging else 0.16
-            glow_r = 11.0 if self._hovering or self._dragging else 9.0
+            # 光晕随 hover 进度 0→1 渐变（0.16→0.22 / r 9→11；拖动时锁 1）
+            ht = 1.0 if self._dragging else self._hover_t
+            glow_alpha = 0.16 + 0.06 * ht
+            glow_r = 9.0 + 2.0 * ht
         else:
             track_col = QColor(t["track"])
             prog_head = prog_tail = QColor(t["border_strong"])
@@ -1513,11 +1757,19 @@ class SeekBar(QWidget):
 # 拖拽区
 # =========================================================================
 
+def _open_shortcut_text() -> str:
+    """「打开文件」快捷键的本机原生显示文本（mac「⌘O」/ Win「Ctrl+O」；不硬编码 ⌘）。"""
+    try:
+        return QKeySequence(QKeySequence.Open).toString(QKeySequence.NativeText)
+    except Exception:  # noqa: BLE001
+        return "Ctrl+O"
+
+
 class DropZone(QFrame):
     files_dropped = Signal(list)
 
-    MIN_H_FULL = 132      # 空态 / 常规高度
-    MIN_H_COMPACT = 56    # 有结果后的紧凑横条
+    MIN_H_FULL = 320      # 空态 Hero 的最小高（实际高度由宿主 stretch 吃满主卡）
+    MIN_H_COMPACT = 56    # 有数据后的拖放 rail（紧凑横条）
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1529,55 +1781,87 @@ class DropZone(QFrame):
 
         layout = QVBoxLayout(self)
         layout.setAlignment(Qt.AlignCenter)
-        layout.setContentsMargins(16, 14, 16, 14)
-        layout.setSpacing(8)
+        layout.setContentsMargins(24, 28, 24, 28)
+        layout.setSpacing(0)
 
-        # 44×44 圆角图标瓦片 + 24×24 自绘波形（跟随主题色；不再是 emoji）
+        # Hero：64×64 圆角瓦片（32px 自绘波形）→ 14 → 主文 15/600 → 6 → hint 12 → 14 → 快捷键提示
         self.icon = QLabel()
         self.icon.setObjectName("dropIcon")
         self.icon.setAlignment(Qt.AlignCenter)
-        self.icon.setFixedSize(44, 44)
+        self.icon.setFixedSize(64, 64)
         self.icon.setAccessibleName("")
         self.text = QLabel(tr("drop_title"))
-        self.text.setAlignment(Qt.AlignCenter)
         self.text.setObjectName("dropText")
+        self.text.setAlignment(Qt.AlignCenter)
         self.hint = QLabel(tr("drop_hint"))
-        self.hint.setAlignment(Qt.AlignCenter)
         self.hint.setObjectName("dropHint")
-        layout.addWidget(self.icon, 0, Qt.AlignCenter)
-        layout.addWidget(self.text)
-        layout.addWidget(self.hint)
+        self.hint.setAlignment(Qt.AlignCenter)
+        self.hint.setWordWrap(True)
+        self.hint.setFixedWidth(420)        # 固定行宽（Hero 文案块 380–420）：wordWrap 下不抖动
+        self.shortcut = QLabel("")
+        self.shortcut.setObjectName("dropShortcut")
+        self.shortcut.setAlignment(Qt.AlignCenter)
+        # 间距用可隐藏的 spacer 小件（compact 时隐藏 → rail 文案在 56px 里垂直居中）
+        self._gap1 = QWidget()
+        self._gap1.setFixedHeight(14)
+        self._gap2 = QWidget()
+        self._gap2.setFixedHeight(6)
+        self._gap3 = QWidget()
+        self._gap3.setFixedHeight(14)
 
+        layout.addWidget(self.icon, 0, Qt.AlignHCenter)
+        layout.addWidget(self._gap1)
+        layout.addWidget(self.text, 0, Qt.AlignHCenter)
+        layout.addWidget(self._gap2)
+        layout.addWidget(self.hint, 0, Qt.AlignHCenter)
+        layout.addWidget(self._gap3)
+        layout.addWidget(self.shortcut, 0, Qt.AlignHCenter)
+
+        self.retranslate()
         self.refresh_assets()
 
     def refresh_assets(self):
-        """主题切换后重生成图标瓦片里的波形。"""
+        """主题切换后重生成图标瓦片里的波形（32px）。"""
         self.icon.setPixmap(glyph_pixmap(
-            "wave", 24, 24, _CURRENT["accent_text"], self.devicePixelRatioF()))
+            "wave", 32, 32, _CURRENT["accent_text"], self.devicePixelRatioF()))
 
     def retranslate(self):
-        self.text.setText(tr("drop_title"))
+        compact = bool(self.property("compact"))
+        self.text.setText(tr("drop_rail") if compact else tr("drop_title"))
         self.hint.setText(tr("drop_hint"))
+        self.shortcut.setText(tr("drop_shortcut_hint", sc=_open_shortcut_text()))
 
-    # ---- 紧凑态（有结果时压成 56px 横条，给表格让出 ~76px）----
+    # ---- 紧凑态（rail 56px）；只切显隐/文案/尺寸，测试断言的同步契约不变 ----
     def set_compact(self, compact: bool):
         compact = bool(compact)
         if bool(self.property("compact")) == compact:
             return
         self.setProperty("compact", compact)
-        self.icon.setVisible(not compact)
-        self.hint.setVisible(not compact)
+        for w in (self.icon, self.hint, self.shortcut,
+                  self._gap1, self._gap2, self._gap3):
+            w.setVisible(not compact)
+        self.text.setText(tr("drop_rail") if compact else tr("drop_title"))
+        self.text.setProperty("compact", compact)
         self.setMinimumHeight(self.MIN_H_COMPACT if compact else self.MIN_H_FULL)
         self.setMaximumHeight(self.MIN_H_COMPACT if compact else 16777215)
+        lay = self.layout()
+        if lay is not None:
+            if compact:
+                lay.setContentsMargins(16, 0, 16, 0)
+            else:
+                lay.setContentsMargins(24, 28, 24, 28)
         repolish(self)
+        repolish(self.text)
 
-    # ---- 拖放反馈 ----
+    # ---- 拖放反馈（瞬时：不做过渡/呼吸）----
     def _set_drag_over(self, on: bool):
         on = bool(on)
         if bool(self.property("dragOver")) == on:
             return
         self.setProperty("dragOver", on)
+        self.text.setProperty("dragOver", on)
         repolish(self)
+        repolish(self.text)
 
     def dragEnterEvent(self, event: QDragEnterEvent):
         if event.mimeData().hasUrls():
@@ -1984,6 +2268,36 @@ class _RowHoverDelegate(QStyledItemDelegate):
 
 
 # =========================================================================
+# 主题交叉淡入 overlay（M-03：旧外观整窗快照 + 自绘透明度，不用整窗 QGraphicsEffect）
+# =========================================================================
+
+class _ThemeFadeOverlay(QWidget):
+    """盖在 centralWidget 上的旧主题快照：t 0→1 时 opacity = 1-t 淡出。"""
+
+    def __init__(self, parent, pm: QPixmap):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)   # 不挡鼠标/键盘
+        self.setAttribute(Qt.WA_NoSystemBackground, True)
+        self.setFocusPolicy(Qt.NoFocus)
+        self._pm = pm
+        self._t = 0.0
+        self.setGeometry(parent.rect())
+        self.raise_()
+
+    def set_t(self, t):
+        self._t = max(0.0, min(1.0, float(t)))
+        self.update()
+
+    def paintEvent(self, event):
+        if self._pm is None or self._pm.isNull():
+            return
+        p = QPainter(self)
+        p.setOpacity(max(0.0, 1.0 - self._t))
+        p.drawPixmap(0, 0, self._pm)      # 带 DPR 的 pixmap 按逻辑尺寸绘制（Retina 正确）
+        p.end()
+
+
+# =========================================================================
 # 主窗口
 # =========================================================================
 
@@ -2019,6 +2333,18 @@ class MainWindow(QMainWindow):
         self._kb_focus = False
         self._hover_row = -1
         self._ffmpeg_missing = False
+
+        # v1.5.0 动效/版式状态（M-01 侧栏 / M-02 hero↔rail / M-03 主题淡入 / M-05 进度）
+        self._lib_w = 0.0                  # 侧栏动画中的当前宽
+        self._lib_last_w = 244             # 上次可见宽度（展开目标；230–380）
+        self._library_hidden = False       # 侧栏是否已收起（决定 header_brand 显隐）
+        self._lib_target = 244
+        self._dz_host_compact = None       # None = 首次（无动画直接落静止态）
+        self._shown_progress = 0.0         # 进度条当前显示值（animate 起点）
+        self._theme_fade_pm = None         # 主题淡入旧快照
+        self._theme_overlay = None
+        self._anim_page = None
+        self._degrade_state = None
 
         self._apply_initial_size()
         self._build_ui()
@@ -2063,74 +2389,170 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(960, 580)
         self.resize(w, h)
 
+    # ------------------------------------------------- 尺寸降级（D1–D3）与动效收尾
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._theme_overlay is not None:
+            # 旧快照尺寸与当前不符 → 取消淡入（否则会被拉伸成重影）
+            self._drop_theme_overlay()
+        self._update_degrade()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._update_degrade()
+
+    def _update_degrade(self):
+        """窄窗降级（layout_v2 §15.2）：主区可用宽 < 620 / 560 / 520 → D1 / D2 / D3。
+
+        表格永不参与降级（列宽预算不动；不够就出横向滚动条）。
+        """
+        if not self.isVisible():
+            self._degrade_state = None
+            self._refresh_header_chips()
+            return
+        w = self.analysis_panel.width()
+        if w <= 1:
+            side = self.library_panel.width() if self.library_panel.isVisible() else 0
+            w = self.width() - side - 8
+        avail = w - 32
+        d1 = avail < 620
+        d2 = avail < 560
+        d3 = avail < 520
+        state = (d1, d2, d3)
+        if state == self._degrade_state:
+            return
+        self._degrade_state = state
+        self._apply_degrade()
+        self._refresh_header_chips()
+
+    def _apply_degrade(self):
+        d1, d2, d3 = self._degrade_state or (False, False, False)
+        # D2：隐藏 Dock 曲目瓦片；nowPlaying 上限 220→150
+        self.dock_tile.setVisible(not d2)
+        self.now_playing_label.setMaximumWidth(150 if d2 else 220)
+        # D3：ActionBar 去掉两组分隔线（省 2×17px）
+        for sep in getattr(self, "_action_seps", ()):
+            sep.setVisible(not d3)
+
+    def _abort_motion(self):
+        """隐藏 / 退出前：把半途动画落到终态并清理（不留动画对象 / 不越界）。"""
+        self._settle_sidebar_anim()
+        if "drop_host" in getattr(self, "_motion_anims", {}):
+            motion.cancel(self, "drop_host")
+            self._dz_host_done(bool(self._dz_host_compact))
+        if "actionbar" in getattr(self, "_motion_anims", {}):
+            motion.cancel(self, "actionbar")
+            self._actionbar_done(bool(self._dz_host_compact))
+        if "progress" in getattr(self, "_motion_anims", {}):
+            motion.cancel(self, "progress")
+            self._shown_progress = float(self.progress.value())
+        self._drop_theme_overlay()
+        motion.cancel_all(self)
+
     # ------------------------------------------------------------------ UI
     def _build_ui(self):
+        """v1.5.0 App Shell：全高侧栏 | 主列（PageHeader → ActionBar → 主卡 → 状态 rail → Dock）。"""
         central = QWidget()
         self.setCentralWidget(central)
-        root = QVBoxLayout(central)
-        root.setContentsMargins(16, 16, 16, 16)
-        root.setSpacing(12)
+        root = QHBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
-        # 顶部栏（44px 高，底边 1px 发丝线）：曲库开关 + 品牌标记 + 标题
-        top_bar_frame = QFrame()
-        top_bar_frame.setObjectName("topBar")
-        top_bar_frame.setFixedHeight(44)
-        top_bar = QHBoxLayout(top_bar_frame)
-        top_bar.setContentsMargins(0, 7, 0, 8)
-        top_bar.setSpacing(10)
-
-        self.btn_library = QPushButton(tr("btn_library"))
-        self.btn_library.setCheckable(True)
-        self.btn_library.setChecked(True)
-        style_variant(self.btn_library, "ghost")
-        self.btn_library.clicked.connect(self.toggle_library)
-
-        self.brand_mark = QLabel()
-        self.brand_mark.setObjectName("brandMark")
-        self.brand_mark.setFixedSize(22, 22)
-        self.brand_mark.setAlignment(Qt.AlignCenter)
-        self.brand_mark.setAccessibleName("")
-
-        self.title_label = QLabel(tr("main_title"))
-        self.title_label.setObjectName("title")
-
-        top_bar.addWidget(self.btn_library, 0, Qt.AlignVCenter)
-        top_bar.addWidget(self.brand_mark, 0, Qt.AlignVCenter)
-        top_bar.addWidget(self.title_label, 0, Qt.AlignVCenter)
-        top_bar.addStretch(1)
-        root.addWidget(top_bar_frame)
-
-        # 分割器：左侧曲库 + 右侧分析
+        # 分割器：左侧全高曲库侧栏 + 右侧主列
         self.splitter = QSplitter(Qt.Horizontal)
         self.splitter.setHandleWidth(8)            # 默认 4px，几乎抓不到
         self.splitter.setChildrenCollapsible(False)
         self.splitter.setOpaqueResize(True)
 
-        # 左侧曲库边栏
+        # 左侧曲库边栏（全高；默认 244，可拖 230–380）
         self.library_panel = LibraryPanel()
         self.library_panel.activate_requested.connect(self.analyze_from_library)
         self.library_panel.data_changed.connect(self._save_library)
 
-        # 右侧分析面板（最小宽 560：11 列还能扫读 + 工具栏不换行）
+        # 右侧主列（最小宽 560；左右边距必须 16 —— 表格列宽预算按 1092 viewport 定）
         self.analysis_panel = QWidget()
         self.analysis_panel.setObjectName("analysisPanel")
         self.analysis_panel.setMinimumWidth(560)
         analysis = QVBoxLayout(self.analysis_panel)
-        analysis.setContentsMargins(0, 0, 0, 0)
-        analysis.setSpacing(12)
+        analysis.setContentsMargins(16, 10, 16, 12)
+        analysis.setSpacing(0)
 
-        self.drop_zone = DropZone()
-        self.drop_zone.files_dropped.connect(self.add_files)
-        analysis.addWidget(self.drop_zone)
+        # ── PageHeader（h56）：侧栏开关 + 折叠品牌 + 20/700 页标题 + 计数 chips + 打开文件 / 设置
+        self.header_frame = QFrame()
+        self.header_frame.setObjectName("pageHeader")
+        self.header_frame.setFixedHeight(56)
+        head = QHBoxLayout(self.header_frame)
+        head.setContentsMargins(0, 0, 0, 0)
+        head.setSpacing(8)
 
-        # 按钮行（一套四变体：primary / secondary / ghost / danger）
-        btn_row = QHBoxLayout()
-        btn_row.setSpacing(6)
+        self.btn_library = QPushButton()
+        self.btn_library.setObjectName("btnLibrary")
+        self.btn_library.setCheckable(True)
+        self.btn_library.setChecked(True)
+        self.btn_library.setFixedSize(28, 28)
+        self.btn_library.setIconSize(QSize(16, 16))
+        self.btn_library.setToolTip(tr("tip_library_toggle"))
+        self.btn_library.setAccessibleName(tr("tip_library_toggle"))
+        self.btn_library.clicked.connect(self.toggle_library)
+
+        self.header_brand = QLabel()
+        self.header_brand.setObjectName("brandMark")
+        self.header_brand.setFixedSize(22, 22)
+        self.header_brand.setAlignment(Qt.AlignCenter)
+        self.header_brand.setAccessibleName("")
+        self.header_brand.setVisible(False)
+
+        self.title_label = QLabel(tr("page_title_results"))
+        self.title_label.setObjectName("title")
+
+        self.chip_count = QLabel("")
+        self.chip_count.setObjectName("chip")
+        self.chip_count.setAlignment(Qt.AlignCenter)
+        self.chip_count.setVisible(False)
+        self.chip_clip = QLabel("")
+        self.chip_clip.setObjectName("chip")
+        self.chip_clip.setProperty("tone", "warning")
+        self.chip_clip.setAlignment(Qt.AlignCenter)
+        self.chip_clip.setVisible(False)
+        self.chip_error = QLabel("")
+        self.chip_error.setObjectName("chip")
+        self.chip_error.setProperty("tone", "danger")
+        self.chip_error.setAlignment(Qt.AlignCenter)
+        self.chip_error.setVisible(False)
 
         self.btn_open = QPushButton(tr("btn_open"))
+        self.btn_open.setObjectName("btnOpen")
         style_variant(self.btn_open, "primary")      # 全窗口唯一实心强调按钮
         self.btn_open.setShortcut(QKeySequence.Open)  # ⌘O
         self.btn_open.clicked.connect(self.open_dialog)
+        self.btn_settings = QPushButton(tr("btn_settings"))
+        self.btn_settings.setObjectName("btnSettings")
+        style_variant(self.btn_settings, "ghost")
+        self.btn_settings.setShortcut(QKeySequence("Ctrl+,"))  # macOS 上即 ⌘,
+        self.btn_settings.clicked.connect(lambda: self.open_settings())
+
+        head.addWidget(self.btn_library, 0, Qt.AlignVCenter)
+        head.addWidget(self.header_brand, 0, Qt.AlignVCenter)
+        head.addWidget(self.title_label, 0, Qt.AlignVCenter)
+        head.addSpacing(2)
+        head.addWidget(self.chip_count, 0, Qt.AlignVCenter)
+        head.addWidget(self.chip_clip, 0, Qt.AlignVCenter)
+        head.addWidget(self.chip_error, 0, Qt.AlignVCenter)
+        head.addStretch(1)
+        head.addWidget(self.btn_open, 0, Qt.AlignVCenter)
+        head.addWidget(self.btn_settings, 0, Qt.AlignVCenter)
+        analysis.addWidget(self.header_frame)
+
+        analysis.addSpacing(2)
+
+        # ── ActionBar（h32，仅 S1/S2 显示；S0 隐藏不占位）：对结果集的动作
+        self.action_bar = QFrame()
+        self.action_bar.setObjectName("actionBar")
+        self.action_bar.setFixedHeight(32)
+        act = QHBoxLayout(self.action_bar)
+        act.setContentsMargins(0, 1, 0, 1)       # 30 高按钮在 32 行里上下各 1px 居中
+        act.setSpacing(6)
+
         self.btn_clear = QPushButton(tr("btn_clear"))
         style_variant(self.btn_clear, "ghost")
         self.btn_clear.clicked.connect(self.clear_all)
@@ -2152,23 +2574,37 @@ class MainWindow(QMainWindow):
         self.btn_export_json.clicked.connect(lambda: self.export_results("json"))
         self.btn_export_csv.setEnabled(False)
         self.btn_export_json.setEnabled(False)
-        self.btn_settings = QPushButton(tr("btn_settings"))
-        style_variant(self.btn_settings, "ghost")
-        self.btn_settings.setShortcut(QKeySequence("Ctrl+,"))  # macOS 上即 ⌘,
-        self.btn_settings.clicked.connect(lambda: self.open_settings())
 
-        btn_row.addWidget(self.btn_open)
-        btn_row.addWidget(self.btn_clear)
-        btn_row.addWidget(self.btn_stop)
-        btn_row.addWidget(self._toolbar_sep(), 0, Qt.AlignVCenter)
-        btn_row.addWidget(self.btn_select)
-        btn_row.addWidget(self.btn_delete)
-        btn_row.addStretch(1)
-        btn_row.addWidget(self.btn_export_csv)
-        btn_row.addWidget(self.btn_export_json)
-        btn_row.addWidget(self._toolbar_sep(), 0, Qt.AlignVCenter)
-        btn_row.addWidget(self.btn_settings)
-        analysis.addLayout(btn_row)
+        self._action_seps = [self._toolbar_sep(), self._toolbar_sep()]
+        act.addWidget(self.btn_clear)
+        act.addWidget(self.btn_stop)
+        act.addWidget(self._action_seps[0], 0, Qt.AlignVCenter)
+        act.addWidget(self.btn_select)
+        act.addWidget(self.btn_delete)
+        act.addStretch(1)
+        act.addWidget(self._action_seps[1], 0, Qt.AlignVCenter)
+        act.addWidget(self.btn_export_csv)
+        act.addWidget(self.btn_export_json)
+        self.action_bar.setVisible(False)            # S0：整条隐藏（不占位）
+        analysis.addWidget(self.action_bar)
+
+        analysis.addSpacing(8)
+
+        # ── 主卡 #tableCard（radius 14）：drop_host（Hero 空态 / rail 有数据）→ table
+        self.table_card = QFrame()
+        self.table_card.setObjectName("tableCard")
+        card_layout = QVBoxLayout(self.table_card)
+        card_layout.setContentsMargins(1, 1, 1, 1)
+        card_layout.setSpacing(0)
+
+        self.drop_host = QWidget()
+        host_layout = QVBoxLayout(self.drop_host)
+        host_layout.setContentsMargins(0, 0, 0, 0)
+        host_layout.setSpacing(0)
+        self.drop_zone = DropZone()
+        self.drop_zone.files_dropped.connect(self.add_files)
+        host_layout.addWidget(self.drop_zone)
+        card_layout.addWidget(self.drop_host, 1)      # index 0（setStretch(0, …) 指它）
 
         # 结果表（11 列：文件信息 / 响度指标 / 双口径质心 / 削波 / BPM）
         self.table = QTableWidget(0, 11)
@@ -2206,7 +2642,7 @@ class MainWindow(QMainWindow):
         # 列头 + 对齐 + 列宽（_widths_for_lang）+ 列头 tooltip；语言切换时复用
         self._apply_column_headers()
 
-        # 整行 hover 用 delegate（P1；QSS 不再写 ::item:hover，避免单格/整行两层叠色）
+        # 整行 hover 用 delegate（QSS 不再写 ::item:hover，避免单格/整行两层叠色）
         self.table.setItemDelegate(_RowHoverDelegate(self))
         self.table.viewport().installEventFilter(self)
         self.table.installEventFilter(self)
@@ -2215,55 +2651,70 @@ class MainWindow(QMainWindow):
         self.table.setToolTip(tr("tip_table_dblclick"))
         self.table.cellDoubleClicked.connect(self.open_charts_for_row)
 
-        # 表格卡片：圆角 12 + 1px 描边（QTableWidget 自己写 border-radius 时 viewport 会露出方角）
-        self.table_card = QFrame()
-        self.table_card.setObjectName("tableCard")
-        card_layout = QVBoxLayout(self.table_card)
-        card_layout.setContentsMargins(1, 1, 1, 1)
-        card_layout.setSpacing(0)
-        card_layout.addWidget(self.table)
+        card_layout.addWidget(self.table, 0)          # index 1
+        card_layout.setStretch(0, 1)                  # S0：Hero 吃满整卡
+        card_layout.setStretch(1, 0)
+        self.table.setVisible(False)
         analysis.addWidget(self.table_card, stretch=1)
 
-        # 底部状态行（6px 胶囊进度条 + 右对齐状态文字）
-        bottom = QHBoxLayout()
+        analysis.addSpacing(8)
+
+        # ── status rail（卡外，h20）：progress（S0 隐藏）+ 右对齐状态文字
+        self.status_rail = QWidget()
+        self.status_rail.setFixedHeight(20)
+        bottom = QHBoxLayout(self.status_rail)
+        bottom.setContentsMargins(0, 0, 0, 0)
         bottom.setSpacing(12)
         self.progress = QProgressBar()
         self.progress.setTextVisible(False)   # 百分比信息由状态文案承担（分析中… d/N）
         self.progress.setValue(0)
         self.progress.setMaximum(100)
+        self.progress.setMinimumWidth(120)
+        self.progress.setVisible(False)       # S0 空闲：不留一条永远空的槽
         self.status = QLabel(tr("status_ready"))
         self.status.setObjectName("status")
         self.status.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.status.setMinimumWidth(180)      # 短文案时进度条宽度不抖
         self.status.setMaximumWidth(420)      # 长路径不再撑大窗口最小宽（全文进 tooltip）
         self.status.setToolTip(tr("status_ready"))
-        bottom.addWidget(self.progress, stretch=1)
-        bottom.addWidget(self.status)
-        analysis.addLayout(bottom)
+        bottom.addWidget(self.progress, stretch=1, alignment=Qt.AlignVCenter)
+        bottom.addWidget(self.status, 0, Qt.AlignVCenter)
+        analysis.addWidget(self.status_rail)
 
-        # 底部播放控制条：播放/暂停（34px 圆钮）+ 当前曲目 + 可拖拽进度条 + 时间
-        player_bar = QHBoxLayout()
-        player_bar.setSpacing(10)
+        analysis.addSpacing(8)
+
+        # ── Transport Dock（#transportDock h64 radius16）：36 圆钮 + 28 瓦片 + 曲名 13 + SeekBar + 时间
+        self.transport_dock = QFrame()
+        self.transport_dock.setObjectName("transportDock")
+        self.transport_dock.setFixedHeight(64)
+        dock = QHBoxLayout(self.transport_dock)
+        dock.setContentsMargins(14, 0, 14, 0)
+        dock.setSpacing(0)
 
         self.btn_play = QPushButton()
         self.btn_play.setObjectName("btnPlay")
-        self.btn_play.setFixedSize(34, 34)
-        self.btn_play.setIconSize(QSize(12, 12))
+        self.btn_play.setFixedSize(36, 36)
+        self.btn_play.setIconSize(QSize(13, 13))
         self.btn_play.setToolTip(tr("tip_play"))
         self.btn_play.clicked.connect(self.play_selected)
         self.btn_pause = QPushButton()
         self.btn_pause.setObjectName("btnPause")
-        self.btn_pause.setFixedSize(34, 34)
+        self.btn_pause.setFixedSize(36, 36)
         self.btn_pause.setIconSize(QSize(12, 12))
         self.btn_pause.setToolTip(tr("tip_pause"))
         self.btn_pause.clicked.connect(self.pause_playback)
-        player_bar.addWidget(self.btn_play)
-        player_bar.addWidget(self.btn_pause)
 
-        self.now_playing_label = QLabel("")
+        self.dock_tile = QLabel()
+        self.dock_tile.setObjectName("dockTile")
+        self.dock_tile.setFixedSize(28, 28)
+        self.dock_tile.setAlignment(Qt.AlignCenter)
+        self.dock_tile.setAccessibleName("")
+
+        self.now_playing_label = QLabel(tr("now_playing_none"))
         self.now_playing_label.setObjectName("nowPlaying")
         self.now_playing_label.setMinimumWidth(110)
-        player_bar.addWidget(self.now_playing_label)
+        self.now_playing_label.setMaximumWidth(220)
+        self.now_playing_label.setProperty("playing", False)
 
         self.seek_slider = SeekBar()
         self.seek_slider.setToolTip(tr("seek_tip"))
@@ -2272,15 +2723,25 @@ class MainWindow(QMainWindow):
         self.seek_slider.seekStarted.connect(self._on_seek_started)
         self.seek_slider.seekFinished.connect(self._on_seek_finished)
         self.seek_slider.valueChanged.connect(self._on_seek_value_changed)
-        player_bar.addWidget(self.seek_slider, stretch=1)
 
         self.time_label = QLabel("00:00 / 00:00")
         self.time_label.setObjectName("timeLabel")
         self.time_label.setFont(mono_font(12))      # 时间码等宽（数字不跳动）
         self.time_label.setMinimumWidth(105)
         self.time_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        player_bar.addWidget(self.time_label)
-        analysis.addLayout(player_bar)
+
+        dock.addWidget(self.btn_play, 0, Qt.AlignVCenter)
+        dock.addSpacing(6)
+        dock.addWidget(self.btn_pause, 0, Qt.AlignVCenter)
+        dock.addSpacing(12)
+        dock.addWidget(self.dock_tile, 0, Qt.AlignVCenter)
+        dock.addSpacing(10)
+        dock.addWidget(self.now_playing_label, 0, Qt.AlignVCenter)
+        dock.addSpacing(12)
+        dock.addWidget(self.seek_slider, 1, Qt.AlignVCenter)
+        dock.addSpacing(12)
+        dock.addWidget(self.time_label, 0, Qt.AlignVCenter)
+        analysis.addWidget(self.transport_dock)
 
         self.splitter.addWidget(self.library_panel)
         self.splitter.addWidget(self.analysis_panel)
@@ -2288,25 +2749,26 @@ class MainWindow(QMainWindow):
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setCollapsible(0, False)
         self.splitter.setCollapsible(1, False)      # 分析区不能被拖成 0 宽（默认 True！）
-        self.splitter.setSizes([244, 916])
+        self.splitter.setSizes([244, 1096])
+        self.splitter.splitterMoved.connect(self._on_splitter_moved)
         root.addWidget(self.splitter, stretch=1)
 
-        # 显式 Tab 顺序（不依赖控件创建顺序）
+        # 显式 Tab 顺序（layout_v2 §15.3；隐藏的 ActionBar 控件 Qt 自动跳过）
         tab_chain = (
             (self.btn_library, self.library_panel.search_box),
-            (self.library_panel.search_box, self.library_panel.btn_add),
+            (self.library_panel.search_box, self.library_panel.list_widget),
+            (self.library_panel.list_widget, self.library_panel.btn_add),
             (self.library_panel.btn_add, self.library_panel.btn_multi),
             (self.library_panel.btn_multi, self.library_panel.btn_delete),
-            (self.library_panel.btn_delete, self.library_panel.list_widget),
-            (self.library_panel.list_widget, self.btn_open),
-            (self.btn_open, self.btn_clear),
+            (self.library_panel.btn_delete, self.btn_open),
+            (self.btn_open, self.btn_settings),
+            (self.btn_settings, self.btn_clear),
             (self.btn_clear, self.btn_stop),
             (self.btn_stop, self.btn_select),
             (self.btn_select, self.btn_delete),
             (self.btn_delete, self.btn_export_csv),
             (self.btn_export_csv, self.btn_export_json),
-            (self.btn_export_json, self.btn_settings),
-            (self.btn_settings, self.table),
+            (self.btn_export_json, self.table),
             (self.table, self.btn_play),
             (self.btn_play, self.btn_pause),
             (self.btn_pause, self.seek_slider),
@@ -2315,6 +2777,7 @@ class MainWindow(QMainWindow):
         for first, second in tab_chain:
             QWidget.setTabOrder(first, second)
 
+        self._update_header_brand()
         # 自绘图标（按当前主题 token 生成）
         self.refresh_theme_assets()
 
@@ -2326,15 +2789,158 @@ class MainWindow(QMainWindow):
         sep.setFixedSize(1, 16)
         return sep
 
-    # ------------------------------------------------------- 曲库
+    # ------------------------------------------------------- 曲库（M-01 侧栏开合）
     def toggle_library(self):
+        """侧栏展开 / 收起（220ms OutCubic，可中断；reduce-motion 直接落终态）。
+
+        机制（motion_spec M-01 实测）：动画期间临时 `minWidth 0` + 水平 `Ignored`，
+        每帧 `splitter.setSizes([w, total-w])`（total 每帧重读，不缓存）；
+        内容配 `QGraphicsOpacityEffect`（与宽度同比例）；结束还原 min230/max380/
+        Preferred 并 `setGraphicsEffect(None)`；收起开始时焦点归还 `btn_library`。
+        """
         show = self.btn_library.isChecked()
+        lp = self.library_panel
         if not show:
             fw = QApplication.focusWidget()
-            if fw is not None and self.library_panel.isAncestorOf(fw):
-                # 面板隐藏后焦点不能掉进隐藏控件 → 交还给开关按钮
+            if fw is not None and lp.isAncestorOf(fw):
+                # 面板隐藏后焦点不能掉进隐藏控件 → 交还给开关按钮（收起开始即交还）
                 self.btn_library.setFocus(Qt.TabFocusReason)
-        self.library_panel.setVisible(show)
+            if not lp.isVisible():
+                # 已经收起（无动画对象）：直接落终态，避免残留 min/policy 变形
+                self._lib_w = 0.0
+                self._library_hidden = True
+                self._lib_restore()
+                self._update_header_brand()
+                return
+            was_anim = "sidebar" in getattr(self, "_motion_anims", {})
+            motion.cancel(self, "sidebar")
+            from_w = float(lp.width())
+            if not was_anim and from_w >= 230:
+                self._lib_last_w = int(max(230, min(380, round(from_w))))
+            self._lib_begin_ignored()
+            self._lib_ensure_effect().setOpacity(1.0)
+            motion.tween(self, "sidebar", start=from_w, end=0.0, ms=motion.DUR_STD,
+                         apply=lambda w: self._lib_apply(w, from_w),
+                         on_done=lambda: self._lib_finish(True))
+            return
+
+        # —— 展开 ——
+        if (lp.isVisible() and lp.width() >= 230
+                and "sidebar" not in getattr(self, "_motion_anims", {})):
+            self._lib_restore()
+            self._update_header_brand()
+            return
+        motion.cancel(self, "sidebar")
+        target = float(max(230, min(380, int(self._lib_last_w or 244))))
+        self._lib_target = int(target)
+        self._lib_begin_expand()
+        motion.tween(self, "sidebar", start=0.0, end=target, ms=motion.DUR_STD,
+                     apply=lambda w: self._lib_apply(w, target),
+                     on_done=lambda: self._lib_finish(False))
+
+    def _lib_begin_ignored(self):
+        """动画期间：临时放开 min 并让 splitter 能压到 0（只放 min 实测缩不动）。"""
+        lp = self.library_panel
+        lp.setMinimumWidth(0)
+        lp.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+
+    def _lib_begin_expand(self):
+        lp = self.library_panel
+        self._lib_begin_ignored()
+        self._lib_ensure_effect().setOpacity(0.0)
+        lp.setVisible(True)
+        self._lib_w = 0.0
+        total = max(1, self.splitter.width())
+        self.splitter.setSizes([0, total])
+
+    def _lib_ensure_effect(self) -> QGraphicsOpacityEffect:
+        lp = self.library_panel
+        eff = lp.graphicsEffect()
+        if not isinstance(eff, QGraphicsOpacityEffect):
+            eff = QGraphicsOpacityEffect(lp)
+            lp.setGraphicsEffect(eff)
+        return eff
+
+    def _lib_restore(self):
+        """还原侧栏的布局约束与 effect（先还原约束，再 setSizes，否则会被旧 policy 卡住）。"""
+        lp = self.library_panel
+        lp.setMinimumWidth(230)
+        lp.setMaximumWidth(380)
+        lp.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        if isinstance(lp.graphicsEffect(), QGraphicsOpacityEffect):
+            lp.setGraphicsEffect(None)
+
+    def _lib_apply(self, w, span: float):
+        self._lib_w = max(0.0, float(w))
+        total = max(1, self.splitter.width())      # 每帧重读：动画中缩放窗口仍连续
+        wi = int(round(self._lib_w))
+        self.splitter.setSizes([wi, max(0, total - wi)])
+        eff = self.library_panel.graphicsEffect()
+        if isinstance(eff, QGraphicsOpacityEffect):
+            sp = float(span) if span else 1.0
+            eff.setOpacity(max(0.0, min(1.0, self._lib_w / sp)))
+        self._update_degrade()          # 主区可用宽随侧栏变 → 窄窗降级跟随
+
+    def _lib_finish(self, collapsed: bool):
+        lp = self.library_panel
+        self._library_hidden = bool(collapsed)
+        if collapsed:
+            lp.setVisible(False)
+            self._lib_w = 0.0
+            self._lib_restore()
+        else:
+            target = int(getattr(self, "_lib_target", self._lib_last_w) or 244)
+            target = int(max(230, min(380, target)))
+            self._lib_restore()
+            lp.setVisible(True)
+            total = max(1, self.splitter.width())
+            self.splitter.setSizes([target, max(0, total - target)])
+            self._lib_w = float(target)
+            self._lib_last_w = target
+        self._update_header_brand()
+        self._update_degrade()
+
+    def _settle_sidebar_anim(self):
+        """把半途的侧栏动画落到终态（用户抢分隔条 / 收起隐藏 / 退出时）。"""
+        if "sidebar" not in getattr(self, "_motion_anims", {}):
+            return
+        collapsing = not self.btn_library.isChecked()
+        motion.cancel(self, "sidebar")
+        lp = self.library_panel
+        if collapsing:
+            self._lib_finish(True)
+            return
+        cur = lp.width()
+        if cur < 1:
+            self._lib_finish(True)
+            return
+        target = int(max(230, min(380, cur)))
+        self._lib_target = target
+        self._lib_restore()
+        lp.setVisible(True)
+        total = max(1, self.splitter.width())
+        self.splitter.setSizes([target, max(0, total - target)])
+        self._lib_w = float(target)
+        self._lib_last_w = target
+        self._update_header_brand()
+
+    def _on_splitter_moved(self, pos, index):
+        """用户拖分隔条：立即停止侧栏动画，宽度交还给用户（之后仍可正常开合）。"""
+        if "sidebar" in getattr(self, "_motion_anims", {}):
+            self._settle_sidebar_anim()
+        elif self.library_panel.isVisible():
+            self._lib_last_w = int(max(230, min(380, self.library_panel.width())))
+        self._update_degrade()
+
+    def _update_header_brand(self):
+        """折叠态（侧栏已收起）在 PageHeader 显示 22×22 品牌瓦片；展开态隐藏。
+
+        用显式状态 `_library_hidden` 而不是 `library_panel.isVisible()`：窗口尚未 show 时
+        所有子控件 isVisible() 都是 False，会把"展开态"误判成折叠。
+        """
+        hb = getattr(self, "header_brand", None)
+        if hb is not None:
+            hb.setVisible(bool(getattr(self, "_library_hidden", False)))
 
     def _apply_column_headers(self):
         """（重新）应用结果表列头、列宽与列头说明（随当前语言）。
@@ -2371,7 +2977,7 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------- 主题刷新 / 状态 / 视图
     def refresh_theme_assets(self):
-        """按当前主题 token 重生成所有自绘图标（播放/暂停/品牌/空态/搜索）。"""
+        """按当前主题 token 重生成自绘图标（播放/暂停/侧栏开关/品牌/空态/搜索/Dock 瓦片）。"""
         t = _CURRENT
         dpr = self.devicePixelRatioF()
 
@@ -2384,10 +2990,25 @@ class MainWindow(QMainWindow):
                          QIcon.Mode.Disabled, QIcon.State.Off)
             return ic
 
-        self.btn_play.setIcon(icon("play", 12, t["text_inverse"]))
+        self.btn_play.setIcon(icon("play", 13, t["text_inverse"]))
         self.btn_pause.setIcon(icon("pause", 12, t["text_primary"]))
-        self.brand_mark.setPixmap(
-            glyph_pixmap("brand", 22, 22, t["accent_text"], dpr))
+
+        # 侧栏开关：未选中灰图标；选中（QIcon.State.On = checked）用 accent_text
+        side = QIcon()
+        pm_off = glyph_pixmap("sidebar", 16, 16, t["text_secondary"], dpr)
+        pm_on = glyph_pixmap("sidebar", 16, 16, t["accent_text"], dpr)
+        pm_dis = glyph_pixmap("sidebar", 16, 16, t["text_disabled"], dpr)
+        side.addPixmap(pm_off, QIcon.Mode.Normal, QIcon.State.Off)
+        side.addPixmap(pm_off, QIcon.Mode.Active, QIcon.State.Off)
+        side.addPixmap(pm_on, QIcon.Mode.Normal, QIcon.State.On)
+        side.addPixmap(pm_on, QIcon.Mode.Active, QIcon.State.On)
+        side.addPixmap(pm_dis, QIcon.Mode.Disabled, QIcon.State.Off)
+        side.addPixmap(pm_dis, QIcon.Mode.Disabled, QIcon.State.On)
+        self.btn_library.setIcon(side)
+
+        # 折叠态品牌瓦片（22×22，glyph 14）+ Dock 曲目瓦片（28×28，glyph 16）
+        self.header_brand.setPixmap(glyph_pixmap("brand", 14, 14, t["accent_text"], dpr))
+        self.dock_tile.setPixmap(glyph_pixmap("wave", 16, 16, t["accent_text"], dpr))
         self.drop_zone.refresh_assets()
         self.library_panel.refresh_assets()
         self.seek_slider.update()
@@ -2414,15 +3035,186 @@ class MainWindow(QMainWindow):
         self._set_status(tr("status_ready"), "")
 
     def refresh_theme(self):
-        """主题切换（设置保存 / 跟随系统）后的统一刷新入口。"""
+        """主题切换（设置保存 / 跟随系统）后的统一刷新入口（同步；测试直接可调）。"""
         self._render_all(preserve_view=True)   # 表格内联色（danger/warning/tertiary）跟着换
         self.refresh_theme_assets()            # 图标按新主题色重生成
+        self._refresh_header_chips()
         repolish(self.status)
         repolish(self.table_card)
 
+    # ------------------------------------------------- 主题交叉淡入（M-03）
+    def _drop_theme_overlay(self):
+        ov = getattr(self, "_theme_overlay", None)
+        if ov is not None:
+            motion.cancel(self, "theme_fade")
+            try:
+                ov.setParent(None)
+                ov.deleteLater()
+            except RuntimeError:
+                pass
+            self._theme_overlay = None
+        self._theme_fade_pm = None
+
+    def begin_theme_fade(self):
+        """必须在 apply_theme(...) 之前调用：抓旧外观快照（不可用时什么也不做）。"""
+        self._drop_theme_overlay()
+        if motion.prefers_reduced_motion() or not self.isVisible():
+            self._theme_fade_pm = None
+            return
+        cw = self.centralWidget()
+        if cw is None:
+            self._theme_fade_pm = None
+            return
+        try:
+            self._theme_fade_pm = cw.grab()
+        except Exception:  # noqa: BLE001
+            self._theme_fade_pm = None
+
+    def end_theme_fade(self):
+        """在 refresh_theme() 之后调用：旧快照自绘 overlay 1→0 淡出（220ms InOutCubic）。"""
+        pm, self._theme_fade_pm = getattr(self, "_theme_fade_pm", None), None
+        if pm is None or pm.isNull() or not self.isVisible():
+            self._drop_theme_overlay()
+            return
+        cw = self.centralWidget()
+        if cw is None:
+            return
+        self._drop_theme_overlay()
+        ov = _ThemeFadeOverlay(cw, pm)
+        self._theme_overlay = ov
+        motion.tween(self, "theme_fade", start=0.0, end=1.0, ms=motion.DUR_STD,
+                     easing=motion.EASE_IN_OUT, apply=ov.set_t,
+                     on_done=self._drop_theme_overlay)
+
+    def apply_theme_with_fade(self, theme: str) -> bool:
+        """主题切换唯一入口（begin fade → apply_theme → 调用方 refresh_theme → end fade）。
+
+        返回是否需要/已进入淡入（`_theme_state["last"] == theme` 时不做任何淡入）。
+        """
+        same = (_theme_state["last"] == theme)
+        if not same:
+            self.begin_theme_fade()
+        apply_theme(QApplication.instance(), theme)
+        return not same
+
     def _update_dropzone_state(self):
-        """有结果时把 DropZone 压成 56px 紧凑横条（只在 0↔1 行的边沿切换）。"""
-        self.drop_zone.set_compact(self.table.rowCount() > 0)
+        """S0 Hero ↔ S1/S2 rail + ActionBar 联动（motion M-02 / M-02b）。
+
+        六步顺序（先读宿主机高再冻结 → 同步 set_compact/显隐/stretch → 220ms tween）；
+        首次（`_dz_host_compact is None`）直接落静止态、不动画；目标未变 no-op。
+        """
+        compact = self.table.rowCount() > 0
+        if compact == self._dz_host_compact:
+            return
+        host, card = self.drop_host, self.table_card
+        cl = card.layout()
+        if self._dz_host_compact is None:          # 启动 / 首次：直接静止态，无动画
+            self._dz_host_compact = compact
+            self.drop_zone.set_compact(compact)
+            self.table.setVisible(compact)
+            cl.setStretch(0, 0 if compact else 1)
+            cl.setStretch(1, 1 if compact else 0)
+            if compact:
+                host.setFixedHeight(DropZone.MIN_H_COMPACT)
+            else:
+                host.setMinimumHeight(DropZone.MIN_H_FULL)
+                host.setMaximumHeight(16777215)
+            self._set_actionbar_visible(compact, animate=False)
+            self._update_header_brand()
+            return
+
+        self._dz_host_compact = compact
+        from_h = host.height()                     # ★ 先读当前高（改 stretch 之后就读不到原值）
+        host.setFixedHeight(max(1, int(round(from_h))))
+        self.drop_zone.set_compact(compact)        # 同步（测试断言点，不改语义）
+        self.table.setVisible(compact)
+        cl.setStretch(0, 0 if compact else 1)
+        cl.setStretch(1, 1 if compact else 0)
+        # ActionBar 与 drop_host 同帧起跑（先起：下面算 host 目标时把 bar 高度差计入）
+        self._set_actionbar_visible(compact, animate=True)
+        bar_h = self.action_bar.height() if self.action_bar.isVisible() else 0
+        target = (DropZone.MIN_H_COMPACT if compact
+                  else max(DropZone.MIN_H_FULL, card.height() + bar_h - 2))
+        motion.tween(self, "drop_host", start=float(from_h), end=float(target),
+                     ms=motion.DUR_STD,
+                     apply=lambda h: host.setFixedHeight(int(round(h))),
+                     on_done=lambda: self._dz_host_done(compact))
+
+    def _dz_host_done(self, compact: bool):
+        host = self.drop_host
+        if compact:
+            host.setFixedHeight(DropZone.MIN_H_COMPACT)
+        else:
+            # 释放给 stretch(0)=1：Hero 吃满主卡（拉高窗口跟着高）
+            host.setMinimumHeight(DropZone.MIN_H_FULL)
+            host.setMaximumHeight(16777215)
+
+    def _set_actionbar_visible(self, show: bool, animate: bool = True):
+        """ActionBar 出现/收起：高度 0↔32 逐帧（setFixedHeight；Ignored+maxHeight 实测走不动）。"""
+        bar = self.action_bar
+        if not animate:
+            motion.cancel(self, "actionbar")
+            bar.setFixedHeight(32)
+            bar.setVisible(show)
+            return
+        from_h = float(bar.height()) if bar.isVisible() else 0.0
+        if show and not bar.isVisible():
+            bar.setFixedHeight(0)
+            bar.show()
+            from_h = 0.0
+        target = 32.0 if show else 0.0
+        motion.tween(self, "actionbar", start=from_h, end=target, ms=motion.DUR_STD,
+                     apply=lambda h: bar.setFixedHeight(int(round(h))),
+                     on_done=lambda: self._actionbar_done(show))
+
+    def _actionbar_done(self, show: bool):
+        bar = self.action_bar
+        bar.setFixedHeight(32)          # rest：固定 32 高
+        if not show:
+            bar.hide()                  # 下次出现从 0 起
+
+    # ------------------------------------------------- 进度（M-05 平滑；复位瞬时）
+    def _set_progress(self, v: int):
+        """主窗口进度条：0（复位）瞬时；其它值 220ms OutCubic 从当前显示值趋近。"""
+        v = max(0, min(100, int(v)))
+        if v == 0:
+            motion.cancel(self, "progress")
+            self._shown_progress = 0.0
+            self.progress.setValue(0)
+            return
+        motion.tween(self, "progress", start=self._shown_progress, end=float(v),
+                     ms=motion.DUR_STD, apply=self._progress_apply,
+                     on_done=lambda: self.progress.setValue(v))
+
+    def _progress_apply(self, x):
+        self._shown_progress = max(0.0, min(100.0, float(x)))
+        self.progress.setValue(int(round(self._shown_progress)))
+
+    def _update_progress_visibility(self):
+        """status rail 的 progress：S0 空闲隐藏（不留空槽）；分析中 / 有结果时显示。"""
+        show = bool(self._results) or self._worker is not None
+        if not show:
+            # 回到 S0：进度归零并隐藏
+            motion.cancel(self, "progress")
+            self._shown_progress = 0.0
+            self.progress.setValue(0)
+        if self.progress.isVisible() != show:
+            self.progress.setVisible(show)
+
+    # ------------------------------------------------- Header 数据摘要 chips
+    def _refresh_header_chips(self):
+        """计数 chip / 削波 chip（amber）/ 异常 chip（danger）；口径与表格削波列同源。"""
+        n = len(self._results)
+        clip_n = sum(1 for r in self._results
+                     if r.clipped or r.true_peak_ok is False)
+        err_n = sum(1 for r in self._results if r.error or r.is_stale)
+        d1, d2, _d3 = self._degrade_state or (False, False, False)
+        self.chip_count.setText(tr("chip_count", n=str(n)))
+        self.chip_clip.setText(tr("chip_clip", n=str(clip_n)))
+        self.chip_error.setText(tr("chip_error", n=str(err_n)))
+        self.chip_count.setVisible(n > 0 and not d1)
+        self.chip_clip.setVisible(clip_n > 0 and not d2)
+        self.chip_error.setVisible(err_n > 0 and not d2)
 
     def _set_hover_row(self, row: int):
         """表格整行 hover（delegate 读这个行号）。"""
@@ -2441,10 +3233,11 @@ class MainWindow(QMainWindow):
         repolish(self.table_card)
 
     def retranslate(self):
-        """切换语言后重新应用所有界面文本。"""
+        """切换语言后重新应用所有界面文本（v2：PageHeader / 侧栏 / Hero / Dock / chips）。"""
         self.setWindowTitle(tr("app_title"))
-        self.btn_library.setText(tr("btn_library"))
-        self.title_label.setText(tr("main_title"))
+        self.btn_library.setToolTip(tr("tip_library_toggle"))
+        self.btn_library.setAccessibleName(tr("tip_library_toggle"))
+        self.title_label.setText(tr("page_title_results"))
         self.btn_open.setText(tr("btn_open"))
         self.btn_clear.setText(tr("btn_clear"))
         self.btn_stop.setText(tr("btn_stop"))
@@ -2468,7 +3261,9 @@ class MainWindow(QMainWindow):
         self._apply_column_headers()   # 表头随语言更新
         self.drop_zone.retranslate()
         self.library_panel.retranslate()
+        self.now_playing_label.setText(self._now_playing_text())
         self._render_all(preserve_view=True)  # 重新渲染表格（削波状态文本随语言更新）
+        self._refresh_header_chips()
         self._refresh_idle_status()
 
     def analyze_from_library(self, path: str):
@@ -2520,8 +3315,10 @@ class MainWindow(QMainWindow):
             resolved = resolve_theme(THEME_AUTO)
             if resolved != _theme_state["last"]:
                 _log(f"_poll_system_theme: 检测到变化 {_theme_state['last']} -> {resolved}")
-                apply_theme(QApplication.instance(), resolved)
+                changed = self.apply_theme_with_fade(resolved)
                 self.refresh_theme()   # 表格内联色 / 图标 / 状态色跟着系统主题走
+                if changed:
+                    self.end_theme_fade()
 
     def open_settings(self, update_info=None):
         _log("open_settings: 打开设置对话框")
@@ -2534,7 +3331,7 @@ class MainWindow(QMainWindow):
             _log("open_settings: exec 返回 Accepted")
             theme = resolve_theme(self.config.get(AppConfig.KEY_THEME))
             _log(f"open_settings: resolve_theme={theme}，即将 apply_theme")
-            apply_theme(QApplication.instance(), theme)
+            changed = self.apply_theme_with_fade(theme)   # 主题未变时不做淡入
             # 语言切换
             new_lang = self.config.get(AppConfig.KEY_LANGUAGE)
             if new_lang != old_lang:
@@ -2543,6 +3340,8 @@ class MainWindow(QMainWindow):
                 self.retranslate()
             # 显示相关设置（响度目标 / 真峰值阈值）与主题变化后，统一刷新已有记录
             self.refresh_theme()
+            if changed:
+                self.end_theme_fade()
             _log("open_settings: apply_theme 完成")
         else:
             _log("open_settings: exec 返回非 Accepted")
@@ -2605,9 +3404,11 @@ class MainWindow(QMainWindow):
         Windows：关闭窗口即正常退出（符合平台习惯）。"""
         if self._really_quit or IS_WIN:
             _log("closeEvent: 真正退出")
+            self._abort_motion()
             event.accept()
             return
         _log("closeEvent: 隐藏窗口（保留记录，Dock 图标仍在）")
+        self._abort_motion()          # 半途动画落终态（侧栏/DropZone/ActionBar/overlay）
         self._stop_playback()
         event.ignore()
         self.hide()
@@ -2617,6 +3418,7 @@ class MainWindow(QMainWindow):
         if self._closing:
             return
         self._closing = self._really_quit = True
+        self._abort_motion()          # 取消并落终态，避免动画 tick 打到已销毁对象
         self._pending_files = []
         self._batch_id += 1
         self._theme_timer.stop()
@@ -2663,6 +3465,7 @@ class MainWindow(QMainWindow):
             self.table.setRowCount(0)
             self._hover_row = -1
             self._update_dropzone_state()
+            self._refresh_header_chips()
             self._save_results()
         self._pending_files.extend(files)
         self._start_worker()
@@ -2694,7 +3497,7 @@ class MainWindow(QMainWindow):
         self.btn_stop.setEnabled(True)
         self.btn_open.setEnabled(False)
         if first_batch:
-            self.progress.setValue(0)
+            self._set_progress(0)
         self._set_status(tr("status_analyzing"), "")
 
         self._worker = AnalyzeWorker(batch, batch_id=wid, parent=self)
@@ -2702,6 +3505,7 @@ class MainWindow(QMainWindow):
         self._worker.progress.connect(self._on_progress)
         self._worker.finished.connect(self._on_worker_finished)
         self._worker.start()
+        self._update_progress_visibility()
 
     @Slot(object, int)
     def _on_result(self, res: AnalysisResult, wid: int):
@@ -2717,13 +3521,15 @@ class MainWindow(QMainWindow):
         self._save_results()
         self._update_buttons()
         self._update_dropzone_state()
+        self._refresh_header_chips()
+        self._update_progress_visibility()
 
     @Slot(int, int, int)
     def _on_progress(self, wid: int, done: int, total: int):
         if wid != self._batch_id:
             return
         if total:
-            self.progress.setValue(int(done / total * 100))
+            self._set_progress(int(done / total * 100))
             self._set_status(tr("status_progress", done=done, total=total), "")
 
     @Slot()
@@ -2745,10 +3551,12 @@ class MainWindow(QMainWindow):
             self._stop_requested = False
             self._set_status(tr("status_stopped", n=len(self._results)), "warning")
         elif wid == self._batch_id:
-            self.progress.setValue(100)
+            self._set_progress(100)
             self._set_status(tr("status_done", n=len(self._results)), "success")
         self._update_buttons()
         self._update_dropzone_state()
+        self._refresh_header_chips()
+        self._update_progress_visibility()
 
     def stop_analysis(self):
         self._batch_id += 1
@@ -2768,13 +3576,15 @@ class MainWindow(QMainWindow):
         self.table.setRowCount(0)
         self._hover_row = -1
         self._pending_files = []
-        self.progress.setValue(0)
+        self._set_progress(0)
         self._set_status(tr("status_cleared"), "")
         self._save_results()
         self.btn_open.setEnabled(self._worker is None)
         self.btn_stop.setEnabled(self._worker is not None)
         self._update_buttons()
         self._update_dropzone_state()
+        self._refresh_header_chips()
+        self._update_progress_visibility()
 
     # ----------------------------------------------------------------- 播放
     def _setup_player(self):
@@ -2872,12 +3682,29 @@ class MainWindow(QMainWindow):
         self._player.setSource(QUrl.fromLocalFile(res.path))
         self._player.play()
 
+    def _now_playing_text(self) -> str:
+        """Dock 曲名：播放/暂停时显示文件名（≤22 字符）；空闲/停止显示 now_playing_none。"""
+        if self._player is not None and self._player_source_path:
+            state = self._player.playbackState()
+            if state in (QMediaPlayer.PlayingState, QMediaPlayer.PausedState):
+                name = os.path.basename(self._player_source_path)
+                return name if len(name) <= 22 else name[:21] + "…"
+        return tr("now_playing_none")
+
+    def _set_playing_attr(self, playing: bool):
+        lbl = self.now_playing_label
+        if bool(lbl.property("playing")) != bool(playing):
+            lbl.setProperty("playing", bool(playing))
+            repolish(lbl)
+
     def _stop_playback(self):
         """停止播放并清空播放状态显示。"""
         if self._player is not None:
             self._player.stop()
         self._player_source_path = ""
-        self.now_playing_label.setText("")
+        self.now_playing_label.setText(tr("now_playing_none"))
+        self.now_playing_label.setToolTip("")
+        self._set_playing_attr(False)
         self._reset_seek_ui()
 
     def _reset_seek_ui(self):
@@ -2955,24 +3782,18 @@ class MainWindow(QMainWindow):
     @Slot(object)
     def _on_playback_state_changed(self, state):
         name = os.path.basename(self._player_source_path) if self._player_source_path else ""
-        display = name if len(name) <= 22 else name[:21] + "…"
         self.now_playing_label.setToolTip(name)
         playing = (state == QMediaPlayer.PlayingState)
-        if playing:
-            self.now_playing_label.setText(f"▶ {display}")
-        elif state == QMediaPlayer.PausedState:
-            self.now_playing_label.setText(f"⏸ {display}")
-        else:  # StoppedState（播放完毕 / 停止）
-            self.now_playing_label.setText("")
-        if bool(self.now_playing_label.property("playing")) != playing:
-            self.now_playing_label.setProperty("playing", playing)
-            repolish(self.now_playing_label)
+        # 去 "▶ / ⏸" 文本前缀：状态由播放/暂停按钮与 playing 属性（加粗/主色）表达
+        self.now_playing_label.setText(self._now_playing_text())
+        self._set_playing_attr(playing)
 
     def _on_playback_error(self, error, error_string):
         if self._player is not None and error != QMediaPlayer.NoError:
             _log(f"_on_playback_error: {error} {error_string}")
             self._set_status(tr("status_play_failed") + str(error_string), "danger")
-            self.now_playing_label.setText("")
+            self.now_playing_label.setText(tr("now_playing_none"))
+            self._set_playing_attr(False)
 
     # ------------------------------------------------------------------ 事件过滤器
     def eventFilter(self, obj, event):
@@ -3275,6 +4096,8 @@ class MainWindow(QMainWindow):
             self.table.setFocus(Qt.OtherFocusReason)
         self._update_buttons()
         self._update_dropzone_state()
+        self._refresh_header_chips()
+        self._update_progress_visibility()
 
     def _update_buttons(self):
         has = len(self._results) > 0
